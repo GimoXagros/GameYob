@@ -454,12 +454,13 @@ void drawLine(int gbLine) {
         else
             REG_DISPCNT &= ~DISPLAY_SPR_ACTIVE;
 
-        bool useWin = state->winOn && !windowDisabled;
+        const bool dmg = gameboy->gbMode == GB;
+        const bool useWin = state->winOn && !windowDisabled;
         int layer = 0;
         int bgLayers,winLayers;
         if (useWin) {
             if (state->winX > 7) {
-                if (loadedBorderType == BORDER_NONE) {
+                if (dmg || loadedBorderType == BORDER_NONE) {
                     winLayers = 2;
                     bgLayers = 2;
                 }
@@ -486,15 +487,18 @@ void drawLine(int gbLine) {
         else {
             winLayers = 0;
             bgLayers = 3;
-            WIN0_X0 = screenOffsX+160;
-            WIN0_Y0 = screenOffsY;
+            if (!dmg) {
+                WIN0_X0 = screenOffsX+160;
+                WIN0_Y0 = screenOffsY;
+            }
         }
-        WIN_IN |= 15<<8;
+        if (!dmg)
+            WIN_IN |= 15<<8;
 
         if (winLayers != 0) {
             int whofs = -(state->winX-7)-screenOffsX;
             int wvofs = -(gbLine-state->winPosY)-screenOffsY;
-            if (gameboy->gbMode == GB) {
+            if (dmg) {
                 // In GB mode, BG and Window share the backdrop color.
                 // So they don't need their own dedicated layers.
                 BG_CNT(layer) = state->winCnt;
@@ -539,20 +543,22 @@ void drawLine(int gbLine) {
                 BG_VOFS(layer++) = wvofs;
             }
 
-            if (state->winX <= 7)
-                WIN0_X0 = screenOffsX;
-            else
-                WIN0_X0 = state->winX-7+screenOffsX;
-            WIN_IN &= ~15;
-            for (int i=0; i<layer; i++) {
-                WIN_IN &= ~(1<<(8+i));
-                WIN_IN |= 1<<i;
+            if (!dmg) {
+                if (state->winX <= 7)
+                    WIN0_X0 = screenOffsX;
+                else
+                    WIN0_X0 = state->winX-7+screenOffsX;
+                WIN_IN &= ~15;
+                for (int i=0; i<layer; i++) {
+                    WIN_IN &= ~(1<<(8+i));
+                    WIN_IN |= 1<<i;
+                }
             }
         }
         if (bgLayers != 0) {
             int hofs = state->hofs-screenOffsX;
             int vofs = state->vofs-screenOffsY;
-            if (gameboy->gbMode == GB) {
+            if (dmg) {
                 BG_CNT(layer) = state->bgCnt;
                 BG_HOFS(layer) = hofs;
                 BG_VOFS(layer++) = vofs;
@@ -596,16 +602,24 @@ void drawLine(int gbLine) {
                 }
             }
         }
-        if (gameboy->gbMode == GB) {
+        if (dmg) {
             // This layer provides the backdrop for both BG and Window.
-            WIN_IN |= (1<<layer); // Must be displayed over window
             BG_CNT(layer) = state->winColor0Cnt;
             BG_HOFS(layer) = 0;
-            BG_VOFS(layer++) = 0;
+            BG_VOFS(layer) = 0;
+
+            // DMG/SGB: a full-width window replaces BG0's source. Keep both
+            // DS windows on BG0 + color zero (BG1), even across a late IRQ.
+            // Only a horizontal split needs BG0/BG1 with BG2 as color zero.
+            const bool split = useWin && state->winX > 7;
+            WIN0_X0 = split ? screenOffsX + state->winX - 7 : screenOffsX + 160;
+            WIN_IN = (WIN_IN & ~0x0f0f) | (split ? 0x0605 : 0x0303);
         }
-        while (layer < 4) {
-            WIN_IN &= ~((1<<layer)<<8);
-            WIN_IN &= ~(1<<layer++);
+        else {
+            while (layer < 4) {
+                WIN_IN &= ~((1<<layer)<<8);
+                WIN_IN &= ~(1<<layer++);
+            }
         }
     }
 

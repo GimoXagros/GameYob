@@ -1,4 +1,4 @@
-# GameYob v0.5.12 user guide (English)
+# GameYob v0.5.14 user guide (English)
 
 ## 1. Choose a build
 
@@ -46,9 +46,9 @@ Place a cheat file beside the ROM with the same base name: `Game.gbc` uses `Game
 - **Select GBC BIOS** accepts an exact 0x900-byte `.bin` on DS and DSi. Reset or reload the game after selecting it, then choose the desired **GBC Bios** mode. **Save Settings** stores its absolute path as `biosfile` in `gameyobds.ini`. With no selected path, the legacy `gbc_bios.bin` lookup in GameYob's current working directory remains available. The BIOS is optional and not distributed.
 - **GBC Mode** offers Off, If Needed (CGB-only header `0xC0`), or On (CGB-compatible headers `0x80`/`0xC0`); On does not force monochrome-only headers into CGB mode. **SGB Mode** chooses Off, Prefer GBC, or Prefer SGB. **Detect GBA** is a boot identification flag, not a speed option. Reset/reload after changing these modes.
 
-## 7. v0.5.11 behavior and known limitation
+## 7. v0.5.14 behavior and known limitation
 
-SGB-border extraction may perform a disposable startup before normal play. Back up saves and do not mistake a brief startup delay for a hang. Fast-forward is L on the default DS mapping; **Detect GBA** is unrelated. v0.5.11 includes border-probe isolation and fast-forward handling, and the user reports satisfactory overall performance and stability on a Nintendo 3DS in DS mode with DSpico. This is not an all-games or all-hardware validation. Castlevania Legends still shows intermittent thin white lines while L fast-forward is held; it is tracked as [open issue #8](https://github.com/GimoXagros/GameYob/issues/8), not marked fixed.
+SGB-border extraction may perform a disposable startup before normal play. Back up saves and do not mistake a brief startup delay for a hang. Fast-forward is L on the default DS mapping; **Detect GBA** is unrelated. The v0.5.14 FF8A reissue corrects intermittent white lines in Castlevania Legends during L fast-forward ([#8](https://github.com/GimoXagros/GameYob/issues/8)). If you installed the first v0.5.14, download the updated ZIP and replace the executable. No settings change is needed.
 
 For printer output, set **Settings → GB Printer → On** before starting a compatible game. v0.5.11 includes packet/serial validation and staged BMP output. Completed numbered BMPs are written beside the ROM (for example, `game-0.bmp`) through a temporary `.tmp` file; keep free SD space and back up existing data. One-copy output is supported; paper margins and exposure are not reflected in the BMP. Synthetic packet/BMP and production-linked GB/CGB serial tests pass, but the earlier Tales print-menu report has not been independently reproduced on the final hardware build. For a report, provide the build revision, ROM SHA-256, settings, and steps—not ROM/BIOS/save files or private printouts.
 

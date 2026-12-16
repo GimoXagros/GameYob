@@ -25,7 +25,17 @@ build. The launcher determines DS or DSi execution mode; a filename alone does
 not force that mode. 이전 빌드를 교체하기 전에 세이브·상태·설정·프린터 BMP를
 백업하십시오. 실행 모드는 파일 이름이 아니라 런처가 결정합니다.
 
-## v0.5.14
+## v0.5.14 · FF8A update / 수정 재배포
+
+**Already using v0.5.14? Download the ZIP again.** This same-version
+rebuild fixes the intermittent white line during L fast-forward in
+[Castlevania Legends (#8)](https://github.com/GimoXagros/GameYob/issues/8).
+The reporter confirmed the fix on a 3DS in DS mode with DSpico. No new
+setting or speed limit is required.
+
+**기존 v0.5.14 사용자도 ZIP을 다시 받으세요.** 악마성 드라큘라 칠흑의 전주곡에서
+L 배속 중 간헐적으로 나타나던 흰 가로줄을 수정했습니다. 제보자가 3DS의
+DS 모드와 DSpico에서 FF8A 수정본을 확인했습니다. 별도 설정은 필요 없습니다.
 
 Fixes an ARM9 crash when opening the menu, restores menu text after scaling,
 and improves save handling and link recovery. The optional
@@ -61,10 +71,6 @@ It does not isolate settings or saves.
 
 ## Known issues / 알려진 문제
 
-- Castlevania Legends can show intermittent thin white horizontal lines while
-  L fast-forward is held. This remains [open issue #8](https://github.com/GimoXagros/GameYob/issues/8),
-  not a claimed fix. Castlevania Legends에서 L 배속 중 얇은 흰 가로줄이
-  간헐적으로 나타나는 문제는 미해결입니다.
 - A user reports that Korean Pokémon Silver shows a model warning with
   **Detect GBA On** but starts normally with it Off. The exact cause is not
   verified. Detect GBA is a boot-identification flag, not a speed option.

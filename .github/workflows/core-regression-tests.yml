@@ -36,6 +36,8 @@ jobs:
         run: python3 tests/menu_config_test.py
       - name: Test DS NiFi session lifecycle with a simulated radio
         run: python3 tests/nifi_ds_session_test.py
+      - name: Check DS full-width and split-window transitions
+        run: python3 tests/ds_window_transition_test.py
       - name: Build and run NiFi protocol tests
         run: |
           g++ -std=c++11 -Wall -Wextra -Werror \

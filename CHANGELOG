@@ -5,11 +5,15 @@ Version 0.5.14 (2026-12-17):
 - Preserve pending saves across reset and early unload; isolate SGB probe RTC writes.
 - Improve NiFi cancellation, input retries, ROM bank remapping and local link reset.
 - Correct SGB rectangle colors, palette updates and ARM7/ARM9 sound commands.
-- Known issue #8: intermittent lines during Castlevania Legends fast-forward remain.
+- FF8A reissue (#8): keep the DMG/SGB content layer visible across full-width
+  Window transitions. The reporter confirmed the Castlevania Legends L
+  fast-forward line is gone on hardware. Re-download if already on v0.5.14.
 
 - DS 메뉴 진입 시 ARM9 오류, 확대 후 글자 표시 및 BMP 보더 처리 문제 수정.
 - 리셋·ROM 교체 시 저장 처리, SGB 보더 탐색 중 RTC 보호 및 링크 복구 개선.
-- SGB 색상과 사운드 명령 처리 수정. 악마성 가속 중 가로선은 미해결(#8).
+- SGB 색상과 사운드 명령 처리 수정.
+- FF8A 재배포(#8): GB·SGB 전체 폭 창 전환 시 그림 레이어를 유지하도록 수정.
+  악마성 L 배속 중 흰 가로줄이 사라졌음을 제보자가 실기에서 확인.
 
 Version 0.5.13:
 
