@@ -28,12 +28,15 @@ not force that mode. 이전 빌드를 교체하기 전에 세이브·상태·설
 ## v0.5.14
 
 Fixes an ARM9 crash when opening the menu, restores menu text after scaling,
-and improves save handling and link recovery. Both release ZIPs have identical
-contents. Universal-Updater uses `gameyob-custom-v0.5.14.zip`.
+and improves save handling and link recovery. The optional
+[side-by-side ZIP](https://github.com/GimoXagros/GameYob/releases/download/v0.5.14/gameyob-custom-v0.5.14.zip)
+renames the same binaries to `gameyob-custom.nds` and `gameyob-custom-dsi.nds`.
+It does not isolate settings or saves.
 
 메뉴를 열 때 발생하던 ARM9 오류와 화면 확대 후 메뉴 글자 표시 문제를
-수정했습니다. 저장과 링크 연결 실패 처리도 개선했습니다. 두 ZIP의 내용은
-동일하므로 하나만 받으면 됩니다.
+수정했습니다. 저장과 링크 연결 실패 처리도 개선했습니다. 기존 실행 파일과
+함께 설치하려면 파일명을 구분한 Custom ZIP을 받으세요. 설정과 저장 파일은
+공유될 수 있습니다.
 
 ## Current features / 주요 기능
 
