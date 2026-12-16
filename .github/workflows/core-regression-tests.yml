@@ -34,6 +34,8 @@ jobs:
         run: python3 tools/sgb_opcode_coverage.py --check
       - name: Verify menu config ranges and legacy scaling migration
         run: python3 tests/menu_config_test.py
+      - name: Test DS NiFi session lifecycle with a simulated radio
+        run: python3 tests/nifi_ds_session_test.py
       - name: Build and run NiFi protocol tests
         run: |
           g++ -std=c++11 -Wall -Wextra -Werror \
@@ -141,16 +143,17 @@ jobs:
       - name: Build and run localization tests
         run: |
           g++ -std=c++11 -Wall -Wextra -Werror -DC_IO_FUNCTIONS \
-            -Iplatform/common/include \
+            -iquoteplatform/common/include \
             tests/localization_test.cpp platform/common/localization.cpp \
             platform/common/io.cpp -o /tmp/localization_test
           /tmp/localization_test
       - name: Build and run file I/O tests
         run: |
           g++ -std=c++11 -Wall -Wextra -Werror -DC_IO_FUNCTIONS \
-            -Iplatform/common/include \
+            -iquoteplatform/common/include \
             tests/io_test.cpp platform/common/io.cpp -o /tmp/io_test
-          /tmp/io_test
+          io_dir="$(mktemp -d)"
+          /tmp/io_test "$io_dir/"
       - name: Build and run Unicode text tests
         run: |
           g++ -std=c++11 -Wall -Wextra -Werror \

@@ -394,10 +394,11 @@ void updateCheatMenu() {
         closeSubMenu();
         if (!cheatMenu_gameboyWasPaused)
             mgr_unpause();
+        return;
     }
 
     if (redraw)
-        doAtVBlank(redrawCheatMenu);
+        redrawCheatMenu();
 }
 
 bool startCheatMenu() {

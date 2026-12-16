@@ -1,5 +1,9 @@
 #pragma once
 
+// DS callbacks run in IRQ context. Keep this API out of common UI code:
+// only hardware transitions may be queued, never console or file operations.
+void doAtVBlank(void (*func)(void));
+
 // Fixed storage for callbacks requested from both the foreground and VBlank.
 // The caller must exclude VBlank while enqueueing from the foreground.
 template <unsigned Capacity>

@@ -26,6 +26,7 @@ static bool shortBiosRead = false;
 static bool failBiosSeek = false;
 static bool failSaveRead = false;
 static bool failClockRead = false;
+static bool failStateOpen = false;
 bool biosExists = false;
 bool gbsMode = false;
 u8 gbsHeader[0x70] = {};
@@ -155,6 +156,8 @@ time_t getTime() { return 0; }
 void file_printf(FileHandle*, const char*, ...) {}
 
 FileHandle* file_open(const char* path, const char* mode) {
+    if (failStateOpen && strstr(path, ".yss") && mode[0] == 'w')
+        return NULL;
     FILE* file = fopen(path, mode);
     if (!file) return NULL;
     FileHandle* handle = new FileHandle{};
@@ -230,6 +233,30 @@ int main(int argc, char** argv) {
     const std::string largePath = std::string(romPath) + ".large.gb";
     const std::string gbsPath = std::string(romPath) + ".gbs";
     writeFixture(largePath.c_str(), 0x10000, true, true);
+    // Ordinary data in the second-to-last bank is not an MMM01 menu.
+    {
+        FILE* file = fopen(largePath.c_str(), "r+b");
+        assert(file);
+        fseek(file, 0x8147, SEEK_SET);
+        fputc(0x0b, file);
+        fclose(file);
+        RomFile regular(largePath.c_str());
+        if (regular.getMBC() != MBC0) return 31;
+    }
+    {
+        FILE* file = fopen(largePath.c_str(), "r+b");
+        assert(file);
+        // Header bytes 34..4c, with 47 replaced by 0b.
+        u8 sum = 0;
+        for (int i = 0x34; i <= 0x4c; ++i)
+            sum -= (i == 0x47 ? 0x0b : i) + 1;
+        fseek(file, 0x814d, SEEK_SET);
+        fputc(sum, file);
+        fclose(file);
+        RomFile multi(largePath.c_str());
+        if (multi.getMBC() != MMM01) return 32;
+    }
+    writeFixture(largePath.c_str(), 0x10000, true, true);
     writeFixture(gbsPath.c_str(), 0x8070, false);
     writeFixture(biosPathArg, 0x900, false);
 #ifdef MANAGER_TEST
@@ -298,6 +325,11 @@ int main(int argc, char** argv) {
         if (session % 100 == 0) {
             RomFile* shared = gameboy->getRomFile();
             if (!mgr_startGb2(-1) || gb2->getRomFile() != shared) return 9;
+            gb2->init();
+            if (gb2->linkedGameboy != gameboy) return 33;
+            mgr_reset();
+            if (gb2->linkedGameboy != gameboy || gameboy->linkedGameboy != gb2)
+                return 34;
             mgr_swapFocus();
             if (gameboy->getRomFile() != shared || gb2->getRomFile() != shared)
                 return 10;
@@ -402,7 +434,10 @@ int main(int argc, char** argv) {
             g_gbRegs.pc.w != 2 || g_gbRegs.af.b.l != 0)
         return 30;
     gameboy->gbRegs.pc.w = 0x2345;
-    gameboy->saveState(0);
+    failStateOpen = true;
+    if (gameboy->saveState(-1)) return 35;
+    failStateOpen = false;
+    if (!gameboy->saveState(0)) return 36;
     const std::string badState =
         std::string(gameboy->getRomFile()->getStorageBasename()) + ".ys1";
     writeFixture(badState.c_str(), 3, false);

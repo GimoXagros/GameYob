@@ -1,3 +1,16 @@
+Version 0.5.14 (2026-12-17):
+
+- Move DS menu rendering, console setup and border file I/O out of VBlank IRQ.
+- Restore Unicode text after scaling and handle missing or incomplete BMP borders.
+- Preserve pending saves across reset and early unload; isolate SGB probe RTC writes.
+- Improve NiFi cancellation, input retries, ROM bank remapping and local link reset.
+- Correct SGB rectangle colors, palette updates and ARM7/ARM9 sound commands.
+- Known issue #8: intermittent lines during Castlevania Legends fast-forward remain.
+
+- DS 메뉴 진입 시 ARM9 오류, 확대 후 글자 표시 및 BMP 보더 처리 문제 수정.
+- 리셋·ROM 교체 시 저장 처리, SGB 보더 탐색 중 RTC 보호 및 링크 복구 개선.
+- SGB 색상과 사운드 명령 처리 수정. 악마성 가속 중 가로선은 미해결(#8).
+
 Version 0.5.13:
 
 - Use BlocksDS libnds public Slot-2 rumble APIs instead of the inherited EZFlash driver.

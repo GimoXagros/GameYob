@@ -35,6 +35,8 @@ const int MAX_WAIT_CYCLES=1000000;
 
 Gameboy::Gameboy() : hram(highram+0xe00), ioRam(highram+0xf00) {
     saveFile=NULL;
+    // The manager owns the pairing across resets and secondary ROM changes.
+    linkedGameboy = NULL;
 
     romFile = NULL;
     sgbHost = NULL;
@@ -195,7 +197,6 @@ void Gameboy::init()
     ime = 0;
     halt = 0;
 
-    linkedGameboy = NULL;
     memset(controllers, 0xff, sizeof(controllers));
     doubleSpeed = 0;
 
@@ -1058,7 +1059,9 @@ bool Gameboy::exportLinkSaveData(u8* output, size_t outputSize)
 
 bool Gameboy::importLinkSaveData(const u8* input, size_t inputSize)
 {
-    if (borderProbeActive)
+    // Packet callbacks cannot flush local data. Reject an early transfer
+    // rather than overwriting the RAM behind a pending local autosave.
+    if (borderProbeActive || (saveFile && (saveModified || autosaveStarted)))
         return false;
     if (!input || inputSize != getLinkSaveDataSize())
         return false;
@@ -1080,7 +1083,9 @@ bool Gameboy::importLinkSaveData(const u8* input, size_t inputSize)
 void Gameboy::gameboySyncAutosave() {
     if (borderProbeActive)
         return;
-    if (!autosaveStarted || saveFile == NULL)
+    // Unload and disabling autosave can happen before the next VBlank
+    // promotes the first write to an active autosave.
+    if ((!autosaveStarted && !saveModified) || saveFile == NULL)
         return;
 
     int totalSectors = 0;
@@ -1113,6 +1118,7 @@ void Gameboy::gameboySyncAutosave() {
     file_flush(saveFile);
     printLog("SAVE %d sectors\n", totalSectors);
 
+    saveModified = false;
     framesSinceAutosaveStarted = 0;
     autosaveStarted = false;
 }
@@ -1167,9 +1173,9 @@ struct StateStruct {
     //   u8[20*18] sgbMap;
 };
 
-void Gameboy::saveState(int stateNum) {
+bool Gameboy::saveState(int stateNum) {
     if (!isRomLoaded() || borderProbeActive)
-        return;
+        return false;
 
     FileHandle* outFile;
     StateStruct state;
@@ -1181,11 +1187,11 @@ void Gameboy::saveState(int stateNum) {
     else
         snprintf(statename, sizeof(statename), "%s.ys%d",
                  romFile->getStorageBasename(), stateNum);
-    outFile = file_open(statename, "w");
+    outFile = file_open(statename, "wb");
 
     if (outFile == 0) {
         printMenuMessage("Error opening file for writing.");
-        return;
+        return false;
     }
 
     state.regs = gbRegs;
@@ -1278,7 +1284,15 @@ void Gameboy::saveState(int stateNum) {
             sgbHost->saveState(outFile);
     }
 
+#ifdef C_IO_FUNCTIONS
+    if (fflush(outFile->file) != 0 || ferror(outFile->file)) {
+        file_close(outFile);
+        printMenuMessage("Error writing file.");
+        return false;
+    }
+#endif
     file_close(outFile);
+    return true;
 }
 
 int Gameboy::loadState(int stateNum) {
@@ -1305,11 +1319,11 @@ int Gameboy::loadState(int stateNum) {
         snprintf(legacyStatename, sizeof(legacyStatename), "%s.ys%d",
                  romFile->getBasename(), stateNum);
     }
-    inFile = file_open(statename, "r");
+    inFile = file_open(statename, "rb");
     if (inFile == 0 && strcmp(statename, legacyStatename) != 0) {
         strncpy(statename, legacyStatename, sizeof(statename) - 1);
         statename[sizeof(statename) - 1] = '\0';
-        inFile = file_open(statename, "r");
+        inFile = file_open(statename, "rb");
     }
 
     if (inFile == 0) {

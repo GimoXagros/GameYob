@@ -207,14 +207,16 @@ unsigned int tileForCodepoint(unsigned int codepoint, PrintConsole* console) {
             break;
         }
     }
-    u8* destination = reinterpret_cast<u8*>(console->fontBgGfx) + tile * 32;
+    // DS BG VRAM ignores byte stores. Write four 4bpp pixels per halfword.
+    volatile u16* destination = console->fontBgGfx + tile * 16;
     for (unsigned int y = 0; y < 8; y++) {
-        for (unsigned int pair = 0; pair < 4; pair++) {
-            const unsigned int left = pair * 2;
-            u8 value = (bitmap[y] & (1 << (7 - left))) ? 0x0F : 0;
-            if (bitmap[y] & (1 << (6 - left)))
-                value |= 0xF0;
-            destination[y * 4 + pair] = value;
+        for (unsigned int x = 0; x < 8; x += 4) {
+            u16 pixels = 0;
+            for (unsigned int i = 0; i < 4; ++i) {
+                if (bitmap[y] & (0x80 >> (x + i)))
+                    pixels |= 0xF << (i * 4);
+            }
+            *destination++ = pixels;
         }
     }
     return tile;

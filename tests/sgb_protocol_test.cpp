@@ -1,8 +1,19 @@
 #include "sgb_protocol.h"
+#include "../platform/sdl/include/typedefs.h"
+#include "../platform/ds/include/common.h"
 
 #include <assert.h>
+#include <stddef.h>
 
 int main() {
+    static_assert(offsetof(SharedData, sgbHostPcm) % 4 == 0, "unaligned PCM");
+    static_assert(sizeof(SharedData::sgbHostPcm[0]) % 4 == 0, "unaligned stride");
+    for (unsigned buffer = 0; buffer < 2; ++buffer) {
+        const u32 payload = gbSoundCommand(GBSND_SGB_BUFFER_COMMAND, buffer);
+        assert((payload >> 20) == GBSND_SGB_BUFFER_COMMAND);
+        assert((payload & 0xffff) == buffer);
+    }
+
     sgb_protocol::PacketHeader header = sgb_protocol::decodeHeader(0);
     assert(!header.valid && header.command == 0 && header.packetCount == 0);
     for (unsigned command = 0; command < 32; ++command) {

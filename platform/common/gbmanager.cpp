@@ -302,7 +302,7 @@ void mgr_loadRom(const char* filename) {
             disableMenuOption("Delete State");
         }
 
-        if (gameboy->getNumSramBanks() && !autoSavingEnabled)
+        if (gameboy->getLinkSaveDataSize() && !autoSavingEnabled)
             enableMenuOption("Exit without saving");
         else
             disableMenuOption("Exit without saving");

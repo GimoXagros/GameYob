@@ -14,6 +14,7 @@
 #include "gbs.h"
 #include "common.h"
 #include "text.h"
+#include "vblank_task_queue.h"
 
 
 const int screenTileWidth = 32;
@@ -66,6 +67,9 @@ void printLog(const char *format, ...) {
 // updateScreens helper functions
 
 void enableConsoleBacklight2() {
+    if (sharedData->scalingOn || singleScreenMode || isTouchUiScreenRoutingEnabled() ||
+            !(fpsOutput || timeOutput || consoleDebugOutput || isMenuOn() || isFileChooserOn()))
+        return;
     powerOn(backlights[!gameScreen]);
 }
 void enableConsoleBacklight() {
@@ -75,6 +79,8 @@ void enableConsoleBacklight() {
 
 // 2 frames delay
 void setupScaledScreens2() {
+    if (!sharedData->scalingOn)
+        return;
     REG_DISPCNT &= ~(3<<16); // Disable main display
     REG_DISPCNT_SUB |= 1<<16; // Enable sub display
     if (gameScreen == 0)
@@ -88,6 +94,8 @@ void setupScaledScreens2() {
 
 // 1 frame delay
 void setupScaledScreens1() {
+    if (!sharedData->scalingOn)
+        return;
     powerOff(backlights[!gameScreen]);
 
     if (!singleScreenMode) {
@@ -101,9 +109,15 @@ void setupScaledScreens1() {
 
 void setupUnscaledScreens() {
     if (!consoleInitialized) {
-        consoleDemoInit(); // Or, consoleInit(menuConsole, ...)
+        // consoleDemoInit() sets up libnds' own console, not our menuConsole.
+        // Rebind both text buffers whenever scaling has borrowed VRAM C.
+        videoSetModeSub(MODE_0_2D);
+        vramSetBankC(VRAM_C_SUB_BG);
+        setBrightness(2, 0);
+        consoleInit(menuConsole, 0, BgType_Text4bpp, BgSize_T_256x256,
+                    22, 3, false, true);
         setPrintConsole(menuConsole);
-        BG_PALETTE_SUB[8*16 - 1] = RGB15(17,17,17); // Grey (replaces a color established in consoleDemoInit)
+        BG_PALETTE_SUB[8*16 - 1] = RGB15(17,17,17);
         consoleInitialized = true;
     }
 
@@ -184,7 +198,12 @@ void setupUnscaledScreens() {
 }
 
 void updateScreens(bool waitToFinish) {
+    // Defaults/config are applied before the DS display IRQs are installed.
+    if (!isFileChooserOn() && (!gameboy || !gameboy->isRomLoaded()))
+        return;
+
     if (!gbsMode && !isMenuOn() && !isFileChooserOn() && scaleMode != 0) {
+        checkBorder();
         // Manage screens with scaling enabled:
         sharedData->scalingOn = 1;
 
@@ -203,9 +222,10 @@ void updateScreens(bool waitToFinish) {
         // Manage screens normally
         sharedData->scalingOn = 0;
 
-        doAtVBlank(setupUnscaledScreens);
-        if (waitToFinish)
-            swiWaitForVBlank();
+        // Let ARM7 finish the previous capture before reclaiming bank C.
+        // Console initialization must run on the caller's stack, not in IRQ.
+        swiWaitForVBlank();
+        setupUnscaledScreens();
     }
 }
 

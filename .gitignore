@@ -10,6 +10,7 @@
 *.smdh
 build/
 gameyob.nds
+gameyob_dsi.nds
 gameyob
 gameyob.ini
 LOG

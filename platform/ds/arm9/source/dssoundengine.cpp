@@ -209,7 +209,7 @@ void SoundEngine::updateSound(int cycles)
             if (muted)
                 return;
             // Force immediate update, even though hyperSound isn't on.
-            FIFO_SEND(GBSND_UPDATE_COMMAND<<28 | 4);
+            FIFO_SEND(gbSoundCommand(GBSND_UPDATE_COMMAND, 4));
         }
     }
 }
@@ -223,7 +223,7 @@ void SoundEngine::soundUpdateVBlank() {
     if (!host || !host->apu.hasActiveAudio()) {
         if (sharedPtr->sgbHostAudio) {
             sharedPtr->sgbHostAudio = false;
-            FIFO_SEND(GBSND_SGB_BUFFER_COMMAND << 28);
+            FIFO_SEND(gbSoundCommand(GBSND_SGB_BUFFER_COMMAND, 0));
         }
         return;
     }
@@ -231,7 +231,7 @@ void SoundEngine::soundUpdateVBlank() {
     host->renderAudio((s16*)sharedPtr->sgbHostPcm[next], 548);
     sharedPtr->sgbHostPcmIndex = next;
     sharedPtr->sgbHostAudio = true;
-    FIFO_SEND((GBSND_SGB_BUFFER_COMMAND << 28) | next);
+    FIFO_SEND(gbSoundCommand(GBSND_SGB_BUFFER_COMMAND, next));
 }
 
 void SoundEngine::handleSoundRegister(u8 ioReg, u8 val)
@@ -556,19 +556,19 @@ sendByFifo:
 }
 
 void SoundEngine::sendStartMessage(int i) {
-    sharedPtr->message = GBSND_START_COMMAND<<20 | i;
+    sharedPtr->message = gbSoundCommand(GBSND_START_COMMAND, i);
     synchronizeSound();
 }
 
 void SoundEngine::sendUpdateMessage(int i) {
     if (i == -1)
         i = 4;
-    sharedPtr->message = GBSND_UPDATE_COMMAND<<20 | i;
+    sharedPtr->message = gbSoundCommand(GBSND_UPDATE_COMMAND, i);
     synchronizeSound();
 }
 
 void SoundEngine::sendGlobalVolumeMessage() {
-    sharedPtr->message = GBSND_MASTER_VOLUME_COMMAND<<20;
+    sharedPtr->message = gbSoundCommand(GBSND_MASTER_VOLUME_COMMAND, 0);
     synchronizeSound();
 }
 
@@ -597,7 +597,7 @@ void SoundEngine::refreshSoundVolume(int i, bool send)
 
     if (send && sharedPtr->chanRealVol[i] != volume) {
         sharedPtr->chanRealVol[i] = volume;
-        sharedPtr->message = GBSND_VOLUME_COMMAND<<20 | i;
+        sharedPtr->message = gbSoundCommand(GBSND_VOLUME_COMMAND, i);
         synchronizeSound();
     }
     else
@@ -630,11 +630,11 @@ void SoundEngine::refreshSoundDuty(int i) {
 
 void muteSND() {
     sharedData->fifosSent = sharedData->fifosSent + 1;
-    fifoSendValue32(FIFO_USER_01, GBSND_MUTE_COMMAND<<20);
+    fifoSendValue32(FIFO_USER_01, gbSoundCommand(GBSND_MUTE_COMMAND, 0));
 }
 void unmuteSND() {
     sharedData->fifosSent = sharedData->fifosSent + 1;
-    fifoSendValue32(FIFO_USER_01, GBSND_UNMUTE_COMMAND<<20);
+    fifoSendValue32(FIFO_USER_01, gbSoundCommand(GBSND_UNMUTE_COMMAND, 0));
 }
 
 void enableChannel(int i) {

@@ -27,6 +27,16 @@ extern bool __dsimode;
 
 namespace {
 
+bool isMmm01Menu(const u8* header) {
+    if (!isMmm01CartridgeType(header[0x147]))
+        return false;
+    // A type byte alone is common in ordinary game data.
+    u8 checksum = 0;
+    for (int i = 0x134; i <= 0x14c; ++i)
+        checksum -= header[i] + 1;
+    return checksum == header[0x14d];
+}
+
 uint32_t fingerprintFile(FileHandle* file, int sizeBytes) {
     // Use one Game Boy ROM bank per read. Small DLDI reads are expensive on
     // DS flashcards and made ordinary ROM startup look as if it had frozen.
@@ -70,19 +80,23 @@ RomFile::RomFile(const char* f, bool halfMemory) {
     // Accept a conventional bank-zero header as well for development ROMs.
     const u8* effectiveHeader = romSlot0;
     u8 menuHeader[0x150];
-    if (!gbsMode && numRomBanks >= 2) {
+    if (!gbsMode && numRomBanks > 2) {
         u8* menuBank = getRomBank(numRomBanks - 2);
         if (menuBank) {
-            if (isMmm01CartridgeType(menuBank[0x147]))
+            if (isMmm01Menu(menuBank))
                 effectiveHeader = menuBank;
         }
         else if (romFile) {
             const int oldPosition = file_tell(romFile);
-            file_seek(romFile, (numRomBanks - 2) * 0x4000, SEEK_SET);
-            file_read(menuHeader, 1, sizeof(menuHeader), romFile);
+            const int offset = (numRomBanks - 2) * romlayout::ROM_BANK_SIZE;
+            file_seek(romFile, offset, SEEK_SET);
+            if (file_tell(romFile) == offset) {
+                file_read(menuHeader, 1, sizeof(menuHeader), romFile);
+                if (file_tell(romFile) == offset + (int)sizeof(menuHeader) &&
+                        isMmm01Menu(menuHeader))
+                    effectiveHeader = menuHeader;
+            }
             file_seek(romFile, oldPosition, SEEK_SET);
-            if (isMmm01CartridgeType(menuHeader[0x147]))
-                effectiveHeader = menuHeader;
         }
     }
     memcpy(cartridgeHeader, effectiveHeader, sizeof(cartridgeHeader));

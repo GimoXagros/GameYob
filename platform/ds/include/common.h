@@ -30,7 +30,8 @@ typedef struct SharedData {
     // 15 with the four existing Game Boy channels in hardware.
     bool sgbHostAudio;
     u8 sgbHostPcmIndex;
-    s16 sgbHostPcm[2][548];
+    // DS sound DMA reads word-aligned sources. Each buffer is 1096 bytes.
+    s16 sgbHostPcm[2][548] __attribute__((aligned(4)));
 
     bool enableSleepMode;
 
@@ -49,6 +50,12 @@ enum {
     GBSND_SGB_BUFFER_COMMAND,
     GBSND_DUMMY_COMMAND
 };
+
+// ARM7 decodes the same 24-bit payload for FIFO and timed updates.
+enum { GBSND_COMMAND_SHIFT = 20 };
+static inline u32 gbSoundCommand(u32 command, u32 data) {
+    return (command << GBSND_COMMAND_SHIFT) | (data & 0xffff);
+}
 
 enum {
     FIFOMSG_LID_CLOSED=1,

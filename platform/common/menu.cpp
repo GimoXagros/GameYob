@@ -112,19 +112,23 @@ void subMenuGenericUpdateFunc() {
 
 void suspendFunc(int value) {
     muteSND();
-    if (!autoSavingEnabled && gameboy->getNumSramBanks()) {
+    if (!autoSavingEnabled && gameboy->getLinkSaveDataSize()) {
         printMenuMessage("Saving SRAM...");
         mgr_save();
     }
     printMenuMessage("Saving state...");
-    gameboy->saveState(-1);
+    if (!gameboy->saveState(-1)) {
+        if (!mgr_isPaused())
+            unmuteSND();
+        return;
+    }
     printMessage[0] = '\0';
     closeMenu();
     mgr_selectRom();
 }
 void exitFunc(int value) {
     muteSND();
-    if (!autoSavingEnabled && gameboy->getNumSramBanks()) {
+    if (!autoSavingEnabled && gameboy->getLinkSaveDataSize()) {
         printMenuMessage("Saving SRAM...");
         mgr_save();
     }
@@ -248,9 +252,11 @@ void stateSelectFunc(int value) {
 void stateSaveFunc(int value) {
     printMenuMessage("Saving state...");
     muteSND();
-    gameboy->saveState(stateNum);
+    const bool saved = gameboy->saveState(stateNum);
     if (!mgr_isPaused())
         unmuteSND();
+    if (!saved)
+        return;
     printMenuMessage("State saved.");
     // Will activate the other state options
     stateSelectFunc(stateNum);
@@ -401,7 +407,7 @@ void setScaleModeFunc(int value) {
     doAtVBlank(refreshScaleMode);
 #endif
     if (value == 0) {
-        doAtVBlank(checkBorder);
+        checkBorder();
         enableMenuOption("Console Output");
     }
     else {
@@ -448,7 +454,7 @@ void soundEnableFunc(int value) {
     soundDisabled = !value;
 #ifdef DS
     sharedData->fifosSent = sharedData->fifosSent + 1;
-    fifoSendValue32(FIFO_USER_01, GBSND_MUTE_COMMAND<<20);
+    fifoSendValue32(FIFO_USER_01, gbSoundCommand(GBSND_MUTE_COMMAND, 0));
 #endif
 }
 void romInfoFunc(int value) {
@@ -552,7 +558,7 @@ void hyperSoundFunc(int value) {
 #ifdef DS
     sharedData->hyperSound = value;
     sharedData->fifosSent = sharedData->fifosSent + 1;
-    fifoSendValue32(FIFO_USER_01, GBSND_HYPERSOUND_ENABLE_COMMAND<<20 | hyperSound);
+    fifoSendValue32(FIFO_USER_01, gbSoundCommand(GBSND_HYPERSOUND_ENABLE_COMMAND, hyperSound));
 #endif
 }
 
@@ -563,7 +569,7 @@ void setAutoSaveFunc(int value) {
     else
         gameboy->saveGame(); // Synchronizes save file with filesystem
     autoSavingEnabled = value;
-    if (gameboy->isRomLoaded() && gameboy->getNumSramBanks() && !gbsMode && !autoSavingEnabled)
+    if (gameboy->isRomLoaded() && gameboy->getLinkSaveDataSize() && !gbsMode && !autoSavingEnabled)
         enableMenuOption("Exit without saving");
     else
         disableMenuOption("Exit without saving");
@@ -741,8 +747,8 @@ void setMenuDefaults() {
     }
 
 #ifdef DS
-    menuConsole = (PrintConsole*)malloc(sizeof(PrintConsole));
-    memcpy(menuConsole, getDefaultConsole(), sizeof(PrintConsole));
+    static PrintConsole dsMenuConsole;
+    menuConsole = &dsMenuConsole;
 #endif
 }
 
@@ -769,8 +775,9 @@ void displayMenu() {
     // setMenuDefaults re-enables every option after Scaling's default ran.
     updateVerticalPanOption();
 
-    updateScreens();
-    doAtVBlank(redrawMenu);
+    // Restore console VRAM first. BlocksDS stdio needs foreground TLS.
+    updateScreens(true);
+    redrawMenu();
 }
 void closeMenu() {
     menuOn = false;
@@ -1101,7 +1108,7 @@ void updateMenu() {
     }
     if (redraw && subMenuUpdateFunc == 0 &&
             isMenuOn()) // The menu may have been closed by an option
-        doAtVBlank(redrawMenu);
+        redrawMenu();
 }
 
 // Message will be printed immediately, but also stored in case it's overwritten 
@@ -1133,7 +1140,7 @@ void displaySubMenu(void (*updateFunc)()) {
 }
 void closeSubMenu() {
     subMenuUpdateFunc = NULL;
-    doAtVBlank(redrawMenu);
+    redrawMenu();
 }
 
 

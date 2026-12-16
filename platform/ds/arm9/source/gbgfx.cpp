@@ -82,7 +82,8 @@ const int screenOffsY = 24;
 
 bool probingForBorder = false;
 
-bool gbGraphicsDisabled=false;
+// Settings callbacks may run before initGFX has mapped VRAM.
+bool gbGraphicsDisabled=true;
 
 // If the game is using the GBC's priority bit for tiles, the corresponding 
 // variable is set. This helps with layer management.
@@ -170,7 +171,6 @@ typedef struct {
     bool spritesModified;
     u8 spriteData[0xa0];
     int tallSprites;
-    int bgHash;
 } ScanlineStruct;
 
 #ifdef GAMEYOB_STAGE_VIDEO_ACTIVE
@@ -1083,15 +1083,17 @@ void selectBorder() {
         char cwd[MAX_FILENAME_LEN];
         fs_getcwd(cwd, sizeof(cwd));
         const size_t length = strlen(cwd);
-        const int written = snprintf(borderPath, sizeof(borderPath), "%s%s%s",
-                 cwd, length && cwd[length - 1] == '/' ? "" : "/", filename);
-
-        free(filename);
-
-        if (written >= 0 && static_cast<size_t>(written) < sizeof(borderPath)) {
+        const bool addSlash = length && cwd[length - 1] != '/';
+        if (length && length + addSlash + strlen(filename) < sizeof(borderPath)) {
+            memcpy(borderPath, cwd, length);
+            if (addSlash)
+                borderPath[length] = '/';
+            strcpy(borderPath + length + addSlash, filename);
+            borderPathExists = true; // A previous missing file is not this selection.
             loadedBorderType = BORDER_NONE; // Force reload
             checkBorder();
         }
+        free(filename);
     }
 
     saveFileChooserState(&borderChooserState);
@@ -1112,41 +1114,58 @@ int loadBorder(const char* filename) {
         return 1;
     }
 
+    // Read the bitmap offset from the file header, not the DIB header size.
+    // Refuse truncated data before displaying any part of the border.
+    u8 header[54];
+    if (fread(header, 1, sizeof(header), file) != sizeof(header) ||
+            header[0] != 'B' || header[1] != 'M') {
+        fclose(file);
+        return 1;
+    }
+    auto field = [&header](int pos) {
+        u32 value;
+        memcpy(&value, header + pos, sizeof(value));
+        return value;
+    };
+    const u32 pixelStart = field(10);
+    if (pixelStart < sizeof(header) || pixelStart > 0x7fffffff ||
+            field(14) < 40 || field(14) > pixelStart - 14 ||
+            field(18) != 256 || field(22) != 192 ||
+            field(26) != (16u << 16 | 1u) ||
+            (field(30) != 0 && field(30) != 3)) {
+        fclose(file);
+        return 1;
+    }
+    unsigned greenShift = 0; // BI_RGB is RGB555; BI_BITFIELDS can also be RGB565.
+    if (field(30) == 3) {
+        u32 masks[3];
+        if (pixelStart < 66 || fread(masks, sizeof(masks), 1, file) != 1 ||
+                masks[2] != 0x001f ||
+                !((masks[0] == 0x7c00 && masks[1] == 0x03e0) ||
+                  (masks[0] == 0xf800 && masks[1] == 0x07e0))) {
+            fclose(file);
+            return 1;
+        }
+        greenShift = masks[1] == 0x07e0;
+    }
+    if (fseek(file, pixelStart, SEEK_SET) != 0) {
+        fclose(file);
+        return 1;
+    }
     vramSetBankD(VRAM_D_MAIN_BG_0x06040000);
-    // Start loading
-    fseek(file, 0xe, SEEK_SET);
-    u8 pixelStart = (u8)fgetc(file) + 0xe;
-    fseek(file, pixelStart, SEEK_SET);
-    for (int y=191; y>=168; y--) {
+    for (int y = 191; y >= 0; --y) {
         u16 buffer[256];
-        fread(buffer, 2, 0x100, file);
-        u16* src = buffer;
-        for (int i=0; i<256; i++) {
-            u16 val = *(src++);
-            BG_GFX[0x20000+y*256+i] = ((val>>10)&0x1f) | ((val)&(0x1f<<5)) | (val&0x1f)<<10 | BIT(15);
+        if (fread(buffer, sizeof(u16), 256, file) != 256) {
+            fclose(file);
+            return 1;
         }
-    }
-    for (int y=167; y>=24; y--) {
-        u16 buffer[256];
-        fread(buffer, 2, 256, file);
-        u16* src = buffer;
-        for (int i=0; i<48; i++) {
-            u16 val = *(src++);
-            BG_GFX[0x20000+y*256+i] = ((val>>10)&0x1f) | ((val)&(0x1f<<5)) | (val&0x1f)<<10 | BIT(15);
-        }
-        src += 160;
-        for (int i=208; i<256; i++) {
-            u16 val = *(src++);
-            BG_GFX[0x20000+y*256+i] = ((val>>10)&0x1f) | ((val)&(0x1f<<5)) | (val&0x1f)<<10 | BIT(15);
-        }
-    }
-    for (int y=23; y>=0; y--) {
-        u16 buffer[256];
-        fread(buffer, 2, 0x100, file);
-        u16* src = buffer;
-        for (int i=0; i<256; i++) {
-            u16 val = *(src++);
-            BG_GFX[0x20000+y*256+i] = ((val>>10)&0x1f) | ((val)&(0x1f<<5)) | (val&0x1f)<<10 | BIT(15);
+        for (int x = 0; x < 256; ++x) {
+            if (y >= 24 && y < 168 && x >= 48 && x < 208)
+                continue;
+            const u16 val = buffer[x];
+            const u16 rg = val >> greenShift;
+            BG_GFX[0x20000 + y * 256 + x] = ((rg >> 10) & 31) |
+                (rg & (31 << 5)) | ((val & 31) << 10) | BIT(15);
         }
     }
 
@@ -1201,11 +1220,11 @@ end:
                 REG_BG3PB = 0;
                 REG_BG3PC = 0;
                 REG_BG3PD = 1<<8;
-                videoBgEnable(3);
                 if (loadBorder(borderPath) == 1) {
                     nextBorderType = BORDER_NONE;
                     goto end;
                 }
+                videoBgEnable(3);
             }
         }
     }
@@ -1234,7 +1253,7 @@ static int zoomedSize(int size, int step) {
 void refreshScaleMode() {
     int BG2PA,BG2PB,BG2PC,BG2PD;
 
-    checkBorder();
+    // VBlank stage 2: border selection and FAT I/O belong to updateScreens.
     if (scaleMode == 0) {
         return;
     }
@@ -1805,20 +1824,8 @@ void drawScanline_P2(int scanline) {
         bgPalettesModified = false;
         state->bgPal = gameboy->ioRam[0x47];
 
-        // Hash is helpful for more-or-less static screens using tons of colours.
-        int hash=0;
-        for (int i=0; i<0x10; i++) {
-            hash = ((hash << 5) + hash) + ((int*)gameboy->bgPaletteData)[i];
-        }
-
-        if (state->bgHash != hash ||
-                scanline == 0) {    // Just to be safe in case of hash collision
-
-            state->bgHash = hash;
-            for (int i=0; i<0x40; i++) {
-                state->bgPaletteData[i] = gameboy->bgPaletteData[i];
-            }
-        }
+        memcpy(state->bgPaletteData, gameboy->bgPaletteData,
+               sizeof(state->bgPaletteData));
     }
 
     state->sprPalettesModified = sprPalettesModified;

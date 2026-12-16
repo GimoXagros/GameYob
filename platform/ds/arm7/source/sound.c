@@ -52,8 +52,10 @@ void timerCallback() {
             doit = true;
         }
         if (doit) {
+            // ARM9 may reuse the message slot as soon as it sees the ACK.
+            const u32 message = sharedData->message;
             sharedData->cycles = -1;
-            doCommand(sharedData->message);
+            doCommand(message);
         }
     }
 }
@@ -208,7 +210,7 @@ void setHyperSound(int enabled) {
 }
 
 void doCommand(u32 command) {
-	int cmd = (command>>20)&0xf;
+    int cmd = (command >> GBSND_COMMAND_SHIFT) & 0xf;
 	int data = command & 0xFFFF;
     int i;
 	

@@ -139,13 +139,10 @@ void Gameboy::sgbAttrBlock(int block) {
                 }
             }
             if (data[0] & 4) { // Outside block
-                for (int x=0; x<20; x++) {
-                    if (x < x1 || x > x2) {
-                        for (int y=0; y<18; y++) {
-                            if (y < y1 || y > y2) {
-                                sgbMap[y*20+x] = pOut;
-                            }
-                        }
+                for (int y=0; y<18; y++) {
+                    for (int x=0; x<20; x++) {
+                        if (x < x1 || x > x2 || y < y1 || y > y2)
+                            sgbMap[y*20+x] = pOut;
                     }
                 }
             }

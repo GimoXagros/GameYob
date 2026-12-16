@@ -14,7 +14,7 @@ not change the tag, body, assets, or latest-release designation. New stable
 packages require a separately verified tagged build and release gate; routine
 documentation changes do not create another version or release.
 
-The latest stable DS/DSi release is [v0.5.12](https://github.com/GimoXagros/GameYob/releases/tag/v0.5.12).
+The latest stable DS/DSi release is [v0.5.14](https://github.com/GimoXagros/GameYob/releases/tag/v0.5.14).
 The earlier packages remain in [`old_releases`](../../old_releases), and the
 native 3DSX archive remains in [`backup/3dsx`](../../backup/3dsx). See
 [BUILDING.md](../../BUILDING.md) for current build checks and

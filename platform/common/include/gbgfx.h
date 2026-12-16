@@ -40,7 +40,9 @@ extern bool customBorderExists;
 extern bool sgbBorderLoaded;
 
 
+#ifndef DS
 void doAtVBlank(void (*func)(void));
+#endif
 
 void initGFX();
 void refreshGFX();

@@ -65,7 +65,6 @@ nifi::FragmentSequence fragmentSequence;
 
 bool nifiEnabled=true;
 bool nifiInitialized = false;
-volatile bool packetAcknowledged;
 volatile u16 acknowledgedSequence = 0xffff;
 u16 nextSequence = 1;
 u32 localRomId = 0;
@@ -190,12 +189,13 @@ static int nifiSendSinglePacket(u8 command, const u8* data, u32 dataLen,
     }
 
     if (acknowledge) {
-        packetAcknowledged = false;
-        acknowledgedSequence = 0xffff;
+        // No fixed sentinel is safe when the 16-bit sequence wraps.
+        acknowledgedSequence = (u16)~header.sequence;
     }
     if (Wifi_RawTxFrame(packetSize, 0x0014, (unsigned short *)buffer) != 0) {
         printLog("Nifi send error\n");
-        errcode = 1;
+        if (!acknowledge)
+            return 1;
     }
     if (acknowledge) {
         int attemptCounter = 0;
@@ -428,7 +428,6 @@ void packetHandler(int packetID, int readlength)
 
     if (view.header.command == NIFI_CMD_ACKNOWLEDGE) {
         acknowledgedSequence = view.header.ackSequence;
-        packetAcknowledged = true;
         return;
     }
     if (view.header.flags & nifi::FLAG_ACK_REQUIRED)
@@ -468,6 +467,8 @@ void nifiStop() {
     fragmentSequence.reset();
     isClient = false;
     isHost = false;
+    status = 0;
+    nifiInputDest = nifiOtherInputDest = NULL;
     nifiUnpause();
 }
 
@@ -545,8 +546,9 @@ void nifiInterLinkMenu() {
         if (keyJustPressed(mapMenuKey(MENU_KEY_B)))
             break;
         if (keyJustPressed(mapMenuKey(MENU_KEY_A))) {
-            isHost = selection == 0;
-            if (isHost)
+            // Selecting a role does not establish a session. In particular,
+            // B on the next screen must not route input to unset controllers.
+            if (selection == 0)
                 nifiLinkTypeMenu();
             else
                 nifiClientMenu();
@@ -583,11 +585,7 @@ void nifiLinkTypeMenu() {
         if (keyJustPressed(mapMenuKey(MENU_KEY_A))) {
             nifiLinkType = selection;
 
-            if (isHost)
-                nifiHostMenu();
-            else
-                nifiClientMenu();
-//             closeMenu();
+            nifiHostMenu();
             break;
         }
         if (keyPressedAutoRepeat(mapMenuKey(MENU_KEY_UP) | mapMenuKey(MENU_KEY_DOWN)))
@@ -598,17 +596,19 @@ void nifiLinkTypeMenu() {
         gameboy->getSoundEngine()->unmute();
 }
 
-void nifiSendSram() {
+static bool nifiSendSram() {
     const u32 dataSize = gameboy->getLinkSaveDataSize();
     if (!dataSize)
-        return;
+        return true;
     u8* data = (u8*)malloc(dataSize);
     if (!data)
-        return;
-    if (gameboy->exportLinkSaveData(data, dataSize))
-        nifiSendPacket(NIFI_CMD_TRANSFER_SRAM, data, dataSize, true);
+        return false;
+    const bool sent = gameboy->exportLinkSaveData(data, dataSize) &&
+        nifiSendPacket(NIFI_CMD_TRANSFER_SRAM, data, dataSize, true) == 0;
     free(data);
-    printLog("Sent save data.\n");
+    if (sent)
+        printLog("Sent save data.\n");
+    return sent;
 }
 
 int nifiReceiveSram() {
@@ -632,6 +632,9 @@ int loadOtherRom() {
         return 1;
 
     gameboy->getRomFile()->halfMemoryMode();
+    // Resizing the bank cache invalidates the primary CPU's ROM pointers,
+    // even when the peer ROM subsequently fails validation.
+    gameboy->mapMemory();
 
     RomFile* linkedRom = new (std::nothrow) RomFile(linkedFilename, true);
     if (!linkedRom || linkedRom->getContentId() != linkedRomId) {
@@ -716,8 +719,8 @@ int nifiStartLink() {
     const bool remoteHasSram = nifiLinkType == LINK_CABLE && gb2 &&
         gb2->getLinkSaveDataSize() != 0;
     if (isHost) {
-        if (localHasSram)
-            nifiSendSram();
+        if (localHasSram && !nifiSendSram())
+            return 1;
         swiWaitForVBlank();
         if (remoteHasSram) {
             if (nifiReceiveSram())
@@ -729,12 +732,25 @@ int nifiStartLink() {
             if (nifiReceiveSram())
                 return 1;
         }
-        if (nifiLinkType == LINK_CABLE && localHasSram)
-            nifiSendSram();
+        if (nifiLinkType == LINK_CABLE && localHasSram && !nifiSendSram())
+            return 1;
     }
 
     nifiConsecutiveWaitingFrames = 0;
     return 0;
+}
+
+static void finishLinkAttempt(bool willConnect) {
+    if (!willConnect) {
+        nifiStop();
+    } else if (nifiStartLink() != 0) {
+        nifiStop();
+        if (nifiLinkType == LINK_CABLE)
+            mgr_stopGb2();
+        printf("Link failed.\n");
+    } else {
+        printf("Starting link.\n");
+    }
 }
 
 void nifiHostMenu() {
@@ -794,12 +810,7 @@ void nifiHostMenu() {
         willConnect = false;
     }
     
-    if (willConnect) {
-        if (nifiStartLink() != 0)
-            printf("Link failed.\n");
-        else
-            printf("Starting link.\n");
-    }
+    finishLinkAttempt(willConnect);
 
     for (int i=0; i<90; i++) swiWaitForVBlank();
 }
@@ -854,6 +865,10 @@ void nifiClientMenu() {
             inputUpdateVBlank();
 
             if (keyJustPressed(KEY_A)) {
+                // SGB replaces the primary SRAM. Commit local writes before
+                // the handshake allows the host to send its snapshot.
+                if (nifiLinkType == LINK_SGB)
+                    gameboy->gameboySyncAutosave();
                 const char* filename = gameboy->getRomFile()->getFilename();
                 u8 buffer[MAX_FILENAME_LEN + 64];
                 size_t bufferSize = nifi::encodeIdentity(buffer, sizeof(buffer),
@@ -886,15 +901,9 @@ void nifiClientMenu() {
         isClient = false;
         status = 0;
         printf("Couldn't find host.\n");
-        nifiStop();
     }
     
-    if (willConnect) {
-        if (nifiStartLink() != 0)
-            printf("Link failed.\n");
-        else
-            printf("Starting link.\n");
-    }
+    finishLinkAttempt(willConnect);
 
     for (int i=0; i<90; i++) swiWaitForVBlank();
 }
@@ -920,12 +929,12 @@ void nifiUnpause() {
 }
 
 void nifiUpdateInput() {
-    u8* inputDest;
+    if (!nifiIsLinked() || !nifiInputDest || !nifiOtherInputDest) {
+        gameboy->controllers[0] = buttonsPressed;
+        return;
+    }
+    u8* inputDest = nifiInputDest;
     u8* otherInputDest = nifiOtherInputDest;
-    if (nifiIsLinked())
-        inputDest = nifiInputDest;
-    else
-        inputDest = &gameboy->controllers[0];
 
     u32 bfr[4];
     u8* buffer = (u8*)bfr;
@@ -942,9 +951,7 @@ void nifiUpdateInput() {
     if (nifiIsClient())
         inputFrame += CLIENT_FRAME_LAG;
 
-    u8 olderInput = oldInputs[OLD_INPUTS_BUFFER_SIZE-CLIENT_FRAME_LAG];
-
-    if (nifiIsLinked()) {
+    {
         if (frameHasPassed) {
             for (int i=0; i<OLD_INPUTS_BUFFER_SIZE-1; i++)
                 oldInputs[i] = oldInputs[i+1];
@@ -953,7 +960,9 @@ void nifiUpdateInput() {
 
         int sentIndex = inputFrame & (INPUT_BUFFER_SIZE - 1);
         sentInputFrame[sentIndex] = inputFrame;
-        sentInput[sentIndex] = buttonsPressed;
+        // A paused frame can be polled repeatedly with different physical
+        // buttons. Resends and local execution must use the original sample.
+        sentInput[sentIndex] = oldInputs[OLD_INPUTS_BUFFER_SIZE-1];
 
         // Send input to other ds
         INT_TO(buffer+1, inputFrame-OLD_INPUTS_BUFFER_SIZE+1);
@@ -987,6 +996,8 @@ void nifiUpdateInput() {
             printLog("Connection lost!\n");
             nifiStop();
             printLog("Nifi turned off.\n");
+            gameboy->controllers[0] = buttonsPressed;
+            return;
         }
 
         if (frameHasPassed && (actualFrame % 60) == 0) {
@@ -1001,10 +1012,6 @@ void nifiUpdateInput() {
         }
     }
 
-    if (!nifiIsLinked() || nifiIsHost()) {
-        *inputDest = buttonsPressed;
-    }
-    else if (nifiIsClient()) {
-        *inputDest = olderInput;
-    }
+    const int lag = nifiIsClient() ? CLIENT_FRAME_LAG : 0;
+    *inputDest = oldInputs[OLD_INPUTS_BUFFER_SIZE-1-lag];
 }

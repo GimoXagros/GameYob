@@ -20,7 +20,7 @@ docker run --rm --volume "$PWD:/workspace" --workdir /workspace \
 The container provides `BLOCKSDS` and `WONDERFUL_TOOLCHAIN`. Do not override
 them with guessed SDK paths. The audited image reports Wonderful GCC
 `16.1.1 20260516` and ndstool `1.22.2`. ARM7/ARM9 ELFs are in `build/`;
-maps are under `build/blocksds/`. Version Info reports v0.5.13,
+maps are under `build/blocksds/`. Version Info reports v0.5.14,
 and Debug version information embeds the current 12-digit Git revision.
 
 Portable tests require Linux, Python 3.10+ and g++. The runner reads the exact
@@ -50,7 +50,12 @@ artifact upload. It can be dispatched manually. For downloaded artifacts:
 
 ```sh
 python3 tools/check_repository.py --build-dir /path/to/artifact/first
+python3 tools/check_ds_irq.py /path/to/artifact/first/arm9.elf
 ```
+
+The IRQ check uses `arm-none-eabi-nm` and `arm-none-eabi-objdump` on PATH
+(or pass `--bin DIR`). It checks direct calls and recognized VBlank callback
+registrations, not every indirect call or hardware timing condition.
 
 There is no repository-wide formatter/linter configuration. `git diff --check`,
 Python compilation, compiler warnings and UBSan are distinct checks, not a
@@ -60,7 +65,7 @@ Packaging (local verification only; this does not publish a release):
 
 ```sh
 python3 tools/package_release.py --nds platform/ds/gameyob.nds \
-  --dsi platform/ds/gameyob_dsi.nds --release-notes docs/releases/v0.5.13.md \
+  --dsi platform/ds/gameyob_dsi.nds --release-notes docs/releases/v0.5.14.md \
   --output .codex-tmp/preflight-package/gameyob.zip
 ```
 

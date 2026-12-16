@@ -168,8 +168,8 @@ void Gameboy::initMMU()
     writeIO(0xff, 0x00);
 
     ioRam[0x55] = 0xff;
-
-    memset(dirtySectors, 0, sizeof(dirtySectors));
+    // Reset keeps cartridge RAM, including pending autosave sectors.
+    // The cartridge unload path clears them after syncing.
 }
 
 void Gameboy::mapMemory() {

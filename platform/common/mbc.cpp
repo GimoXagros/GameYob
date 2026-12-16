@@ -280,7 +280,7 @@ void Gameboy::m3w(u16 addr, u8 val) {
 }
 
 void Gameboy::writeClockStruct() {
-    if (autoSavingEnabled && saveFile != NULL) {
+    if (!borderProbeActive && autoSavingEnabled && saveFile != NULL) {
         file_seek(saveFile, getNumSramBanks()*0x2000, SEEK_SET);
         file_write(&gbClock, 1, sizeof(gbClock), saveFile);
         saveModified = true;

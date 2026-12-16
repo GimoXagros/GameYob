@@ -156,7 +156,7 @@ class Gameboy {
         void gameboySyncAutosave();
         void updateAutosave();
 
-        void saveState(int num);
+        bool saveState(int num);
         int loadState(int num);
         void deleteState(int num);
         bool checkStateExists(int num);

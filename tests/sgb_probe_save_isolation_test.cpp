@@ -11,9 +11,84 @@ static void makeProbeRom(const std::string& path, u8 ramCode) {
     assert(file);
     fseek(file, 0x146, SEEK_SET); fputc(0x03, file);
     fseek(file, 0x14b, SEEK_SET); fputc(0x33, file);
-    fseek(file, 0x147, SEEK_SET); fputc(0x13, file); // MBC3 + RTC.
+    fseek(file, 0x147, SEEK_SET); fputc(ramCode ? 0x10 : 0x0f, file); // MBC3 + RTC.
     fseek(file, 0x149, SEEK_SET); fputc(ramCode, file);
     fclose(file);
+}
+
+static int checkPendingWrites(const std::string& path) {
+    makeProbeRom(path, 0x02);
+    RomFile rom(path.c_str());
+    Gameboy gb;
+    gameboy = &gb;
+    autoSavingEnabled = true;
+    gbcModeOption = 2;
+    sgbModeOption = 1;
+    biosEnabled = 0;
+    sgbBordersEnabled = true;
+    gb.setRomFile(&rom);
+    if (gb.loadSave(1) != 0) return 1;
+    gb.gbClock.mbc3.s = 17;
+    gb.externRam[0] = 0;
+    if (gb.saveGame() != 0) return 2;
+    probingForBorder = true;
+    gb.init();
+    if (!probingForBorder) return 3;
+    gb.writeMemory(0, 0x0a);
+    gb.writeMemory(0x4000, 8);
+    gb.writeMemory(0xa000, 42);
+    if (gb.gbClock.mbc3.s != 42) return 4;
+    gb.unloadRom(); // Interrupted probe must not have written the clock to disk.
+    probingForBorder = false;
+    gb.setRomFile(&rom);
+    if (gb.loadSave(1) != 0) return 5;
+    const bool clockOk = gb.gbClock.mbc3.s == 17;
+    gb.init();
+    gb.writeMemory(0, 0x0a);
+    gb.writeMemory(0x4000, 8);
+    gb.writeMemory(0xa000, 23); // The real boot must still persist clock writes.
+    gb.writeMemory(0x4000, 0);
+    gb.writeSram(0, 0x34);
+    gb.updateAutosave();
+    gb.init(); // Reset before the first idle frame.
+    gb.updateAutosave();
+    gb.unloadRom();
+    gb.setRomFile(&rom);
+    if (gb.loadSave(1) != 0 || gb.gbClock.mbc3.s != 23) return 6;
+    const bool resetOk = gb.externRam[0] == 0x34;
+    gb.init();
+    gb.writeSram(0, 0x56);
+    gb.unloadRom(); // No VBlank between write and unload.
+    gb.setRomFile(&rom);
+    if (gb.loadSave(1) != 0) return 7;
+    const bool unloadOk = gb.externRam[0] == 0x56;
+    // An SGB client receives host RAM into its primary instance. Never let
+    // stale dirty sectors commit the incoming bytes to the local save.
+    gb.init();
+    gb.writeSram(0, 0x78);
+    gb.updateAutosave();
+    gb.init();
+    u8 peer[0x2000 + sizeof(ClockStruct)] = {};
+    peer[0] = 0xa5;
+    const bool premature = gb.importLinkSaveData(peer, sizeof(peer));
+    gb.gameboySyncAutosave();
+    if (!gb.importLinkSaveData(peer, sizeof(peer)) || gb.externRam[0] != 0xa5)
+        return 9;
+    gb.unloadRom();
+    gb.setRomFile(&rom);
+    if (gb.loadSave(1) != 0) return 10;
+    if (premature || gb.externRam[0] != 0x78) {
+        fprintf(stderr, "pending SGB import=%d local SRAM=%02x expected=78\n",
+                premature, gb.externRam[0]);
+        return 11;
+    }
+    gb.unloadRom();
+    gameboy = NULL;
+    autoSavingEnabled = false;
+    if (!clockOk || !resetOk || !unloadOk)
+        fprintf(stderr, "probe RTC=%d reset SRAM=%d unload SRAM=%d\n",
+                clockOk, resetOk, unloadOk);
+    return clockOk && resetOk && unloadOk && liveFiles == 0 ? 0 : 8;
 }
 
 static int checkProbe(const std::string& path, u8 ramCode,
@@ -143,6 +218,8 @@ static int checkRealSgbTransition(const std::string& path,
 int main(int argc, char** argv) {
     assert(argc == 1);
     const std::string stem = std::string(argv[0]) + ".probe";
+    const int pending = checkPendingWrites(stem + "-pending.gb");
+    if (pending) return 70 + pending;
     const int preferSgb = checkRealSgbTransition(stem + "-prefer-sgb.gb", 2, 2, true);
     if (preferSgb) return 40 + preferSgb;
     const int gbcOff = checkRealSgbTransition(stem + "-gbc-off.gb", 0, 1, false);

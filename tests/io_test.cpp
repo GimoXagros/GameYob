@@ -1,12 +1,14 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include <string>
 
 #include "io.h"
 
-int main() {
-    const char* path = "/tmp/gameyob_io_test.bin";
-    fs_deleteFile(path);
+int main(int argc, char** argv) {
+    assert(argc == 2);
+    const std::string name = std::string(argv[1]) + "gameyob_io_test.bin";
+    const char* path = name.c_str();
 
     FileHandle* file = file_open(path, "w+b");
     assert(file != NULL);
