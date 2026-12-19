@@ -2,6 +2,8 @@
 
 ## 1. Choose a build
 
+The side-by-side ZIP uses `gameyob-custom.nds` and `gameyob-custom-dsi.nds` respectively. The binaries match the standard ZIP. Settings and saves may still be shared; back them up before switching.
+
 - `gameyob.nds`: recommended for DS, DS Lite, flashcards, and Nintendo 3DS DS mode.
 - `gameyob_dsi.nds`: use only with a launcher that explicitly starts DSi mode. It uses the same portable emulator payload and does not guarantee higher emulation speed.
 - Nintendo 3DS users can run `gameyob.nds` in DS mode. The experimental native 3DSX build is not included in this release and is preserved only in [`backup/3dsx`](../../backup/3dsx).
@@ -50,9 +52,9 @@ Place a cheat file beside the ROM with the same base name: `Game.gbc` uses `Game
 
 SGB-border extraction may perform a disposable startup before normal play. Back up saves and do not mistake a brief startup delay for a hang. Fast-forward is L on the default DS mapping; **Detect GBA** is unrelated. The v0.5.14 FF8A reissue corrects intermittent white lines in Castlevania Legends during L fast-forward ([#8](https://github.com/GimoXagros/GameYob/issues/8)). If you installed the first v0.5.14, download the updated ZIP and replace the executable. No settings change is needed.
 
-For printer output, set **Settings → GB Printer → On** before starting a compatible game. v0.5.11 includes packet/serial validation and staged BMP output. Completed numbered BMPs are written beside the ROM (for example, `game-0.bmp`) through a temporary `.tmp` file; keep free SD space and back up existing data. One-copy output is supported; paper margins and exposure are not reflected in the BMP. Synthetic packet/BMP and production-linked GB/CGB serial tests pass, but the earlier Tales print-menu report has not been independently reproduced on the final hardware build. For a report, provide the build revision, ROM SHA-256, settings, and steps—not ROM/BIOS/save files or private printouts.
+For printer output, set **Settings → GB Printer → On** before starting a compatible game. GameYob includes packet/serial validation and staged BMP output. Completed numbered BMPs are written beside the ROM (for example, `game-0.bmp`) through a temporary `.tmp` file; keep free SD space and back up existing data. One-copy output is supported; paper margins and exposure are not reflected in the BMP. Synthetic packet/BMP and production-linked GB/CGB serial tests pass, but the earlier Tales print-menu report has not been independently reproduced on the final hardware build. For a report, provide the build revision, ROM SHA-256, settings, and steps—not ROM/BIOS/save files or private printouts.
 
-The earlier brief whole-screen black flicker has not been re-observed in the user's recent hardware runs, but no cause-linked general renderer fix is claimed. If it returns, record Scaling, Filter, Game Screen, border, and fast-forward settings and whether display recovers without Reset. The normal v0.5.11 NDS files do not enable the experimental staged renderer or video/HBlank trace builds. Diagnostic CSV behavior belongs only to separately labeled private builds.
+The earlier brief whole-screen black flicker has not been re-observed in the user's recent hardware runs, but no cause-linked general renderer fix is claimed. If it returns, record Scaling, Filter, Game Screen, border, and fast-forward settings and whether display recovers without Reset. The standard NDS builds do not enable the experimental staged renderer or video/HBlank trace builds. Diagnostic CSV behavior belongs only to separately labeled private builds.
 
 ## 8. Sound and debug options
 
@@ -87,22 +89,11 @@ Patched ROMs are sized from their physical file, not only the often-stale header
 - If a hack fails, check its mapper, physical size, and RAM header under **Debug → ROM Info**. MMM01 types 0x0B-0x0D are supported; legacy types 0x15-0x17 remain undocumented/unknown. MBC7 EEPROM/tilt and HuC1 banking/IR selection have automated coverage, but physical MBC7/HuC cartridge validation remains pending.
 - Do not share ROMs or BIOS files in bug reports. Record the ROM SHA-256, mapper, platform, build revision, and reproduction steps instead.
 
-## 12. v0.5.10 maintenance retained in v0.5.11
+## 12. Compatibility and limits
 
-Both NDS files have DS+DSi unit code `0x02` and identical program payloads;
-`gameyob_dsi.nds` has the `GYOB` title ID. The launcher chooses the actual mode.
-Version 0.5.10 retains state version 8 and adds common-prefix length
-and WRAM/VRAM bank checks. It is not full validation of arbitrary corrupt state
-tails; keep backups, and report rejected legacy states without deleting them.
-Install it as a new release rather than overwriting an older archive.
-
-Version 0.5.10 performs full structural preflight of version
-1-8 state tails before large memory writes and expands the experimental SGB
-host 65C816 opcode-dispatch coverage to 256/256. This is dispatch coverage,
-not a cycle-accurate CPU completion claim: cycle timing, IRQ/reference traces,
-and the SPC700/DSP remain incomplete. It also rejects malformed, missing, and
-reordered DS NiFi fragments. These changes have automated tests; keep state
-backups and do not treat them as physical-radio or full SGB-host validation.
+- Save-state format 8: the loader checks the structure of versions 1–8 and WRAM/VRAM bank values. These checks cannot detect every corrupt file. Keep backups and retain rejected states for diagnosis.
+- SGB host: 256/256 65C816 opcode cases are present. Timing, IRQ validation and SPC700/DSP support are incomplete.
+- DS NiFi rejects malformed or out-of-order fragments. Automated protocol tests do not replace two-device radio tests.
 
 Korean Pokemon Silver has a user-reported model-warning screen with Detect
 GBA On and normal startup with it Off. Use Off as a workaround; exact ROM,

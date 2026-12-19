@@ -1,4 +1,8 @@
-# Super Game Boy borders on Nintendo 3DS
+# Super Game Boy borders on native 3DSX (archived)
+
+This records an earlier native build, not the current DS-mode release on 3DS.
+See the [DS/DSi guide](../guides/user-guide.en.md) and [SGB host status](sgb-host-coverage.md)
+for current behavior.
 
 The native 3DS renderer now decodes and displays borders transferred by
 Super Game Boy enhanced games.

@@ -1,7 +1,8 @@
 # DS/DSi wireless link protocol
 
 The legacy raw NiFi backend now uses a versioned, bounds-checked packet format.
-The native 3DS build also exposes a LAN backend using the same protocol model.
+This is the wireless backend for DS, DSi and 3DS in DS mode. It does not
+require Internet access. See the [user guide](../guides/user-guide.en.md) for setup.
 
 ## Protocol v3
 
@@ -31,7 +32,10 @@ identity strings use explicit lengths and capacity checks instead of
   logged with the first detected frame.
 - Initial SRAM plus MBC3/HuC3 clock transfer is length-checked and reliable.
 
-## Native Nintendo 3DS LAN backend
+## Native Nintendo 3DS LAN backend (archived)
+
+The [native 3DSX build](../../backup/3dsx/TODO.md) is deferred and is not
+included in the current DS/DSi packages. The following LAN notes apply only to it.
 
 The 3DSX build initializes the 3DS SOC service and uses non-blocking UDP on
 port 35553. It supports broadcast room discovery, host/client confirmation,

@@ -14,11 +14,33 @@ not change the tag, body, assets, or latest-release designation. New stable
 packages require a separately verified tagged build and release gate; routine
 documentation changes do not create another version or release.
 
-The latest stable DS/DSi release is [v0.5.14](https://github.com/GimoXagros/GameYob/releases/tag/v0.5.14).
-The earlier packages remain in [`old_releases`](../../old_releases), and the
+Use [Latest](https://github.com/GimoXagros/GameYob/releases/latest) for the
+stable DS/DSi build and [Releases](https://github.com/GimoXagros/GameYob/releases)
+for the full release history. Selected builds through v0.5.10 remain in
+[`old_releases`](../../old_releases), and the
 native 3DSX archive remains in [`backup/3dsx`](../../backup/3dsx). See
 [BUILDING.md](../../BUILDING.md) for current build checks and
 [CONTRIBUTORS.md](../../CONTRIBUTORS.md) for historical attribution.
+
+## 2026-12-20 remote branch cleanup record
+
+All six topic heads below were ancestors of `master` at
+`848b4ed56ca4176105b0e01f3037e76d2484cf77`. There were no open pull requests.
+Only remote topic refs were removed. To recover one, create a branch at its
+recorded commit. The 11 published tags and their matching releases were retained.
+
+The [v0.5.2-ko.1 tag](../releases/v0.5.2-ko.1.md) preserves a build based on
+upstream v0.5.2 outside the current `master` ancestry. It is not a stale branch.
+The [v0.5.4-ko draft](../releases/v0.5.4-ko.md) has no published tag or release.
+
+| Former remote branch | Last verified commit |
+| --- | --- |
+| `art/launcher-icon-v0512` | `c92615f5a1cb6064ab6b0eafb3174dfcc04d15db` |
+| `fix/rtc-mbc3-validation` | `7e8c423674cf05e11dfa12238842c021f306100c` |
+| `integration/scaling-docs-20261116` | `1354daa5d49c99b8ed9ba28b7e9b5bad0e9986e1` |
+| `release/blocksds-rumble-v0.5.13` | `12d715a0fd1f7abb77eefeba4307c2243338da16` |
+| `release/launcher-icon-0512` | `273802e689e05985d6e395f844fb97e1a5c46789` |
+| `release/rtc-v0.5.12` | `4d0416a19255881d2beffe58e961da2ead963521` |
 
 ## 2026-10-02 remote branch cleanup record
 
@@ -35,5 +57,5 @@ were not deleted:
 
 The v0.5.5-ko, v0.5.3-ko, and v0.5.2-ko.1 release **display titles** were
 normalized to `GameYob v0.5.x`; their tags, release bodies, and assets were
-checked unchanged. All eight published release/tag pairs and the v0.5.12
-Latest designation were retained. This is housekeeping, not a new build.
+checked unchanged. All eight release/tag pairs published at that time
+were retained. This was housekeeping, not a new build.

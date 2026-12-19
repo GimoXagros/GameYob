@@ -16,9 +16,9 @@ commits to change it.
 
 Third-party components have their own notices. Read [LICENSE](LICENSE),
 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt), and source-file headers.
-In particular, permission for the exact inherited older 3-in-1 fragment is
-still unverified; later related repositories do not retroactively establish
-that permission. This disclosure does not present the issue as cleared.
+Since [v0.5.13](docs/releases/v0.5.13.md), DS/DSi builds use the BlocksDS
+rumble API. Permission for the exact 3-in-1 fragment in older releases
+remains unverified.
 
 ## 한국어
 
@@ -27,13 +27,16 @@ Stewmath 저장소와 커밋 기록은 이 포크의 상위 계보이며, **Gimo
 현재 DS/DSi 중심 포크와 릴리스를 관리합니다. 이는 독점 저작권 주장이
 아닙니다. 위 이름 목록은 일부 예시이며 GitHub 기여자 그래프는 커밋
 기록을 바탕으로 자동 생성됩니다. 이 문서로 그래프를 수동 변경하거나
-기존 커밋 기록을 다시 쓰지 않습니다. 기존 3-in-1 코드의 정확한 과거
+기존 커밋 기록을 다시 쓰지 않습니다. v0.5.13부터 DS·DSi판은 BlocksDS
+진동 API를 사용합니다. 이전 배포판의 3-in-1 코드에 대한 과거
 허락 조건은 확인되지 않았으므로 제3자 고지를 함께 확인하십시오.
 
 
-## Codex 작업 기록과 의존성 관리
+## Maintenance / 유지보수
 
-- [Codex](https://github.com/codex)는 사용자 요청에 따라 문서·설정 작성과 검증을 보조합니다. 이번 기여 안내 및 Dependabot 설정 작업은 `Codex <codex@openai.com>` 작성 커밋으로 기록합니다.
+- Codex has assisted with documentation, configuration and verification.
+  [Dependabot](.github/dependabot.yml) checks GitHub Actions dependencies weekly.
+  Updates are reviewed before merging.
+- Codex는 문서·설정 작성과 검증을 보조했습니다.
 - 직접 작성한 변경은 실제 작성자 정보로 기록하고, 공동 작업은 실제 기여에 맞는 `Co-authored-by`를 사용합니다. 기존 커밋의 작성자는 일괄 변경하지 않습니다.
 - Dependabot은 `.github/dependabot.yml`에 따라 GitHub Actions 의존성을 매주 확인하고 업데이트 PR을 생성합니다. 변경 내용과 검사를 검토한 뒤 병합하며 자동 병합은 설정하지 않습니다.
-- GitHub Contributors는 기본 브랜치의 커밋 기록을 자동 집계합니다. Codex 커밋의 계정 연결 후에도 표시 갱신에는 시간이 걸릴 수 있습니다. Dependabot은 실제 업데이트 커밋이 병합된 후 기여자로 집계됩니다.
