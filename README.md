@@ -81,12 +81,14 @@ See [custom language files](languages/README.md) for editable templates.
 
 ## Compatibility and TODO / 호환성 및 남은 작업
 
-- [Game compatibility](docs/features/emulation-compatibility.md): expand hardware tests for [wireless link](docs/features/wireless-link.md) and [rare cartridges](docs/features/rare-cartridge-validation.md). 무선 통신과 희귀 카트리지 실기 검증이 더 필요합니다.
-- [SGB host](docs/features/sgb-host-coverage.md): timing, sound and object rendering remain incomplete. SGB 타이밍·사운드·오브젝트 표시 보완이 필요합니다.
-- Verify merged printer output and save retries on more DS/DSi launchers.
-  여러 실기 환경에서 인쇄물 결합과 저장 재시도 동작을 확인할 예정입니다.
-- Native 3DSX development, scaling, performance work, and LAN validation are
-  deferred together; see [the archived 3DSX plan](backup/3dsx/TODO.md).
+[TODO: priorities, difficulty and hardware checks / 우선순위·난이도·실기 검증](TODO.md)
+· [Game compatibility / 호환성 기록](docs/features/emulation-compatibility.md)
+
+The proposed v0.5.16 focus is save safety and DS/DSi validation of printing
+and Local Link. Native 3DSX remains [deferred](backup/3dsx/TODO.md).
+
+v0.5.16은 저장 실패 대응과 DS·DSi 프린터·로컬 링크 실기 검증을 우선하는
+방향을 제안합니다. 네이티브 3DSX는 계속 보류합니다.
 
 User-reported good overall performance on a 3DS in DS mode does not establish
 all-games or all-device compatibility. When [reporting an issue](https://github.com/GimoXagros/GameYob/issues/new), provide the
