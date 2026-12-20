@@ -66,12 +66,18 @@ static int runCase(const std::string& path, bool color) {
     std::vector<u8> tile(16, 0);
     for (int i = 0; i < 16; i += 2) tile[i] = 0xff;
     if (!result) result = packet(gb, 4, tile, 0); // DATA.
+    if (!result) result = packet(gb, 0x0f, {}, 0x08); // More data can follow.
     if (!result) result = packet(gb, 4, {}, 0x08); // DATA end.
+    // Some games poll for the Full bit before they will issue PRINT.
+    if (!result) result = packet(gb, 0x0f, {}, 0x0c);
+    if (!result) result = packet(gb, 0x0f, {}, 0x0c);
     if (!result) result = packet(gb, 2, {1, 0x13, 0xe4, 0x40}, 0x08);
     for (int i = 0; !result && i < 120; ++i) gb.updateVBlank();
+    if (!result) result = packet(gb, 0x0f, {}, 0x04); // Completed job.
+    if (!result) result = packet(gb, 1, {}, 0); // Reconnect after printing.
     const std::string bmpPath = std::string(rom.getStorageBasename()) + "-0.bmp";
     FILE* bmp = fopen(bmpPath.c_str(), "rb");
-    if (!bmp) result = 20;
+    if (!bmp) { if (!result) result = 20; }
     else {
         unsigned char header[72] = {};
         if (fread(header, 1, sizeof(header), bmp) != sizeof(header) ||

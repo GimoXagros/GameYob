@@ -110,12 +110,22 @@ void subMenuGenericUpdateFunc() {
 
 // Functions corresponding to menu options
 
-void suspendFunc(int value) {
+static bool saveBeforeExit(bool pendingOnly = autoSavingEnabled) {
     muteSND();
-    if (!autoSavingEnabled && gameboy->getLinkSaveDataSize()) {
+    if (!pendingOnly && gameboy->getLinkSaveDataSize())
         printMenuMessage("Saving SRAM...");
-        mgr_save();
-    }
+    if (mgr_save(pendingOnly))
+        return true;
+    enableMenuOption("Exit without saving");
+    printMenuMessage("SRAM save failed. Retry exit.");
+    if (!mgr_isPaused())
+        unmuteSND();
+    return false;
+}
+
+void suspendFunc(int value) {
+    if (!saveBeforeExit())
+        return;
     printMenuMessage("Saving state...");
     if (!gameboy->saveState(-1)) {
         if (!mgr_isPaused())
@@ -127,17 +137,20 @@ void suspendFunc(int value) {
     mgr_selectRom();
 }
 void exitFunc(int value) {
-    muteSND();
-    if (!autoSavingEnabled && gameboy->getLinkSaveDataSize()) {
-        printMenuMessage("Saving SRAM...");
-        mgr_save();
-    }
+    if (!saveBeforeExit())
+        return;
     printMessage[0] = '\0';
     closeMenu();
     mgr_selectRom();
 }
 void exitNoSaveFunc(int value) {
     muteSND();
+    if (autoSavingEnabled) {
+        // Available during autosave only after a failed final sync.
+        gameboy->saveModified = gameboy->autosaveStarted = false;
+        if (gb2)
+            gb2->saveModified = gb2->autosaveStarted = false;
+    }
     closeMenu();
     mgr_selectRom();
 }
@@ -164,6 +177,10 @@ void consoleOutputFunc(int value) {
     }
 }
 void returnToLauncherFunc(int value) {
+#ifdef DS
+    if (!saveBeforeExit(false))
+        return;
+#endif
     system_cleanup();
     exit(0);
 }

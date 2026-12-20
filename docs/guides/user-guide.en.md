@@ -1,4 +1,4 @@
-# GameYob v0.5.14 user guide (English)
+# GameYob v0.5.15 user guide (English)
 
 ## 1. Choose a build
 
@@ -24,13 +24,15 @@ The default DS-family mapping uses the D-pad, A/B, Start, and Select as expected
 - Battery saves use `.sav`; the second local Game Boy uses `.sa2`. State files use `.ys0`–`.ys9`, while suspend uses `.yss`.
 - **Autosaving** controls background SRAM writes on DS builds. Always exit normally before removing power or the SD card.
 
+If an SRAM write fails during Exit, Suspend or Quit to Launcher, keep the SD card inserted and retry. **Exit without saving** discards pending changes, not sectors already written. Keep any leftover `.yt*` (temporary) or `.yb*` (backup) state files until you have copied the whole folder to a safe place. This cannot protect against power loss or a save that could not be opened.
+
 ## 4. Settings and language
 
 - **Language** selects embedded English, Japanese, Korean, or Custom. The change is immediate.
 - **Select Language File** loads a UTF-8 INI, JSON, XML, YAML, or YML file after Custom is selected.
 - **Save Settings** writes `gameyobds.ini` and creates an English `gameyob_language.ini` template beside it if one does not exist. Existing custom templates are never overwritten.
 - **Console Output** selects Off, clock, FPS+clock, or debug logging.
-- **GB Printer** enables printer emulation. Successful print jobs are saved as numbered BMP files beside the ROM; back up the SD card before testing or printing important images. Each supported job creates a separate image. Multi-copy jobs and printer-paper margins/exposure effects are not currently represented in the BMP output.
+- **GB Printer** enables printer emulation. Successful print jobs are saved as numbered BMP files beside the ROM; back up the SD card before testing or printing important images. Consecutive strips of one print are combined in a single BMP. The first strip is saved immediately; a continuation updates that same numbered image. Multi-copy jobs and printer-paper margins/exposure effects are not currently represented in the BMP output.
 - DS-only options include **Rumble Pak**, **GB Camera** (Inner/Outer on supported DSi hardware), and **Autosaving**.
 
 External language details and examples are in [the language-file guide](../../languages/README.md).
@@ -48,11 +50,11 @@ Place a cheat file beside the ROM with the same base name: `Game.gbc` uses `Game
 - **Select GBC BIOS** accepts an exact 0x900-byte `.bin` on DS and DSi. Reset or reload the game after selecting it, then choose the desired **GBC Bios** mode. **Save Settings** stores its absolute path as `biosfile` in `gameyobds.ini`. With no selected path, the legacy `gbc_bios.bin` lookup in GameYob's current working directory remains available. The BIOS is optional and not distributed.
 - **GBC Mode** offers Off, If Needed (CGB-only header `0xC0`), or On (CGB-compatible headers `0x80`/`0xC0`); On does not force monochrome-only headers into CGB mode. **SGB Mode** chooses Off, Prefer GBC, or Prefer SGB. **Detect GBA** is a boot identification flag, not a speed option. Reset/reload after changing these modes.
 
-## 7. v0.5.14 behavior and known limitation
+## 7. v0.5.15 behavior and known limitation
 
-SGB-border extraction may perform a disposable startup before normal play. Back up saves and do not mistake a brief startup delay for a hang. Fast-forward is L on the default DS mapping; **Detect GBA** is unrelated. The v0.5.14 FF8A reissue corrects intermittent white lines in Castlevania Legends during L fast-forward ([#8](https://github.com/GimoXagros/GameYob/issues/8)). If you installed the first v0.5.14, download the updated ZIP and replace the executable. No settings change is needed.
+SGB-border extraction may perform a disposable startup before normal play. Back up saves and do not mistake a brief startup delay for a hang. Fast-forward is L on the default DS mapping; **Detect GBA** is unrelated. The v0.5.14 FF8A reissue corrects intermittent white lines in Castlevania Legends during L fast-forward ([#8](https://github.com/GimoXagros/GameYob/issues/8)).
 
-For printer output, set **Settings → GB Printer → On** before starting a compatible game. GameYob includes packet/serial validation and staged BMP output. Completed numbered BMPs are written beside the ROM (for example, `game-0.bmp`) through a temporary `.tmp` file; keep free SD space and back up existing data. One-copy output is supported; paper margins and exposure are not reflected in the BMP. Synthetic packet/BMP and production-linked GB/CGB serial tests pass, but the earlier Tales print-menu report has not been independently reproduced on the final hardware build. For a report, provide the build revision, ROM SHA-256, settings, and steps—not ROM/BIOS/save files or private printouts.
+For printer output, set **Settings → GB Printer → On** before starting a compatible game. GameYob includes packet/serial validation and staged BMP output. Completed numbered BMPs are written beside the ROM (for example, `game-0.bmp`) through a temporary `.tmp` file; keep free SD space and back up existing data. One-copy output is supported; paper margins and exposure are not reflected in the BMP. The two strips printed by Tales of Phantasia: Narikiri Dungeon form a single 160×144 BMP. Leave the SD card inserted until printing finishes. For a report, provide the build revision, ROM SHA-256, settings, and steps—not ROM/BIOS/save files or private printouts. Reprint old blank images. Existing numbered BMPs are not converted. Check the next free number after the game finishes printing.
 
 The earlier brief whole-screen black flicker has not been re-observed in the user's recent hardware runs, but no cause-linked general renderer fix is claimed. If it returns, record Scaling, Filter, Game Screen, border, and fast-forward settings and whether display recovers without Reset. The standard NDS builds do not enable the experimental staged renderer or video/HBlank trace builds. Diagnostic CSV behavior belongs only to separately labeled private builds.
 
@@ -95,7 +97,4 @@ Patched ROMs are sized from their physical file, not only the often-stale header
 - SGB host: 256/256 65C816 opcode cases are present. Timing, IRQ validation and SPC700/DSP support are incomplete.
 - DS NiFi rejects malformed or out-of-order fragments. Automated protocol tests do not replace two-device radio tests.
 
-Korean Pokemon Silver has a user-reported model-warning screen with Detect
-GBA On and normal startup with it Off. Use Off as a workaround; exact ROM,
-BIOS and suspend-state reproduction is pending. No ROM patch is recommended
-and no fix or actual GBA hardware incompatibility is claimed.
+Korean Pokémon Silver: the reporter confirmed startup with Detect GBA enabled on a v0.5.15 test build. If a warning returns, use **Reset** without loading a state. Record **Debug → ROM Info**, BIOS settings and the launcher mode. BIOS found means the file was detected, not necessarily used.

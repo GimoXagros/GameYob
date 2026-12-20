@@ -50,12 +50,33 @@ source += scale_enum + '\n'
 source += function('void setMenuOption(') + '\n'
 source += function('void menuParseConfig(') + '\n'
 source += r'''
+static bool autoSavingEnabled = true, writable, cleaned, exited, warned;
+struct Cart { int getLinkSaveDataSize() { return 1; } } cart, *gameboy = &cart;
+void muteSND() {}
+void unmuteSND() {}
+bool mgr_isPaused() { return true; }
+bool mgr_save(bool pendingOnly) { assert(!pendingOnly); return writable; }
+void enableMenuOption(const char*) {}
+void printMenuMessage(const char*) { warned = true; }
+void system_cleanup() { cleaned = true; }
+#define DS
+#define exit(code) exited = true
+'''
+source += function('static bool saveBeforeExit(') + '\n'
+source += function('void returnToLauncherFunc(').replace('int value', 'int') + '\n'
+source += r'''
+#undef exit
 void parse(const char* input) {
     char line[80];
     std::strcpy(line, input);
     menuParseConfig(line);
 }
 int main() {
+    returnToLauncherFunc(0);
+    if (!warned || cleaned || exited) return 1;
+    writable = true;
+    returnToLauncherFunc(0);
+    assert(cleaned && exited);
     for (const char* bad : {"Vertical Pan=-1", "Vertical Pan=5", "Vertical Pan=10"}) {
         int before = calls;
         parse(bad);
@@ -96,4 +117,4 @@ with tempfile.TemporaryDirectory(prefix='gameyob-menu-config-') as directory:
     subprocess.run([os.environ.get('CXX', 'g++'), '-std=c++11', '-Wall', '-Wextra',
                     '-Werror', str(cpp), '-o', str(binary)], check=True)
     subprocess.run([str(binary)], check=True)
-print('Production menu config range and legacy migration checks: PASS')
+print('Menu config, legacy migration and launcher save guard: PASS')

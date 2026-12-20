@@ -24,6 +24,7 @@ struct FileHandle {
     FILE* file;
     char* filename;
     char flags[10];
+    bool writeFailed;
 };
 
 #else
@@ -33,8 +34,13 @@ struct DirStruct;
 void        fs_init();
 FileHandle* file_open(const char*, const char*);    // Returns NULL if error occurs
 const char* file_getPath(FileHandle*);
+#ifdef C_IO_FUNCTIONS
+bool        file_close(FileHandle*);
+bool        file_flush(FileHandle*);
+#else
 void        file_close(FileHandle*);
 void        file_flush(FileHandle*);
+#endif
 void        file_read(void*, int, int, FileHandle*);
 void        file_write(const void*, int, int, FileHandle*);
 void        file_gets(char*, int, FileHandle*);

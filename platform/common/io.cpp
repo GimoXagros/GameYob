@@ -28,23 +28,21 @@ static std::vector<FatAlias> fatAliases;
 
 static bool cachedFatAlias(const char* filename, char* openedPath,
                            size_t openedPathCapacity) {
-    const char* slash = strrchr(filename, '/');
-    const char* basename = slash ? slash + 1 : filename;
+    // Short names belong to one directory. An explicit path must resolve
+    // its own alias via FAT_getShortNameFor, never the chooser's cache.
+    if (strpbrk(filename, "/\\:"))
+        return false;
     for (size_t i = 0; i < fatAliases.size(); i++) {
-        if (fatAliases[i].longName != basename &&
-                !textEquivalent(fatAliases[i].longName.c_str(), basename))
+        if (fatAliases[i].longName != filename &&
+                !textEquivalent(fatAliases[i].longName.c_str(), filename))
             continue;
 
-        const size_t prefixLength = slash ?
-            static_cast<size_t>(slash - filename) + 1 : 0;
         const std::string& openName = fatAliases[i].shortName.empty() ?
             fatAliases[i].longName : fatAliases[i].shortName;
         const size_t openLength = openName.size();
-        if (prefixLength + openLength >= openedPathCapacity)
+        if (openLength >= openedPathCapacity)
             return false;
-        if (prefixLength)
-            memcpy(openedPath, filename, prefixLength);
-        memcpy(openedPath + prefixLength, openName.c_str(), openLength + 1);
+        memcpy(openedPath, openName.c_str(), openLength + 1);
         return true;
     }
     return false;
@@ -92,7 +90,9 @@ FileHandle* file_open(const char* filename, const char* params) {
     // FatFs exposes UTF-8 LFNs, but a few DSi launchers and legacy FAT images
     // still fail to reopen an LFN returned by readdir().  Resolve the same
     // directory entry through its ASCII 8.3 alias before reporting failure.
-    if (!file)
+    // Binary save creation checked the exact path for absence; a cached
+    // alias could instead truncate a different, pre-existing file.
+    if (!file && strcmp(params, "wb") != 0)
         file = openFatAlias(filename, params, openedPath,
                             sizeof(openedPath));
 #endif
@@ -112,6 +112,7 @@ FileHandle* file_open(const char* filename, const char* params) {
     }
     strcpy(h->filename, openedPath);
     h->file = file;
+    h->writeFailed = false;
 
     strncpy(h->flags, params, sizeof(h->flags) - 1);
     h->flags[sizeof(h->flags) - 1] = '\0';
@@ -122,25 +123,31 @@ const char* file_getPath(FileHandle* h) {
     return h ? h->filename : NULL;
 }
 
-void file_close(FileHandle* h) {
+bool file_close(FileHandle* h) {
     if (!h)
-        return;
-    if (h->file)
-        fclose(h->file);
+        return false;
+    const bool closed = h->file && fclose(h->file) == 0 && !h->writeFailed;
     free(h->filename);
     free(h);
+    return closed;
 }
-void file_flush(FileHandle* h) {
-    if (h && h->file)
-        fflush(h->file);
+bool file_flush(FileHandle* h) {
+    if (!h || !h->file)
+        return false;
+    const bool ok = fflush(h->file) == 0 && !ferror(h->file) && !h->writeFailed;
+    // Retry pending SRAM from its original offset on the next sync.
+    if (!ok)
+        clearerr(h->file);
+    h->writeFailed = false;
+    return ok;
 }
 void file_read(void* buf, int bs, int size, FileHandle* h) {
     if (h && h->file && buf && bs > 0 && size > 0)
         fread(buf, bs, size, h->file);
 }
 void file_write(const void* buf, int bs, int size, FileHandle* h) {
-    if (h && h->file && buf && bs > 0 && size > 0)
-        fwrite(buf, bs, size, h->file);
+    if (h && h->file && !h->writeFailed && bs > 0 && size > 0)
+        h->writeFailed = !buf || fwrite(buf, bs, size, h->file) != (size_t)size;
 }
 void file_gets(char* buf, int size, FileHandle* h) {
     if (!buf || size <= 0)
@@ -149,8 +156,8 @@ void file_gets(char* buf, int size, FileHandle* h) {
         buf[0] = '\0';
 }
 void file_putc(char c, FileHandle* h) {
-    if (h && h->file)
-        fputc(c, h->file);
+    if (h && h->file && !h->writeFailed)
+        h->writeFailed = fputc(c, h->file) == EOF;
 }
 
 void file_rewind(FileHandle* h) {
@@ -161,8 +168,8 @@ int file_tell(FileHandle* h) {
     return h && h->file ? ftell(h->file) : -1;
 }
 void file_seek(FileHandle* h, int pos, int flags) {
-    if (h && h->file)
-        fseek(h->file, pos, flags);
+    if (h && h->file && fseek(h->file, pos, flags) != 0)
+        h->writeFailed = true;
 }
 int file_getSize(FileHandle* h) {
     if (!h || !h->file)
@@ -243,6 +250,9 @@ void fs_chdir(const char* s) {
         return;
     if (chdir(s) != 0 && directory != 0)
         return;
+#ifdef DS
+    fatAliases.clear();
+#endif
 
     char cwd[MAX_FILENAME_LEN];
     if (!getcwd(cwd, MAX_FILENAME_LEN))

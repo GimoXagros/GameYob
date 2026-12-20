@@ -427,6 +427,6 @@ void system_waitForVBlank() {
 }
 
 void system_cleanup() {
-    mgr_save();
+    // The launcher menu checks the full save before committing to shutdown.
     mgr_exit();
 }

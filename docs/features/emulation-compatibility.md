@@ -35,11 +35,21 @@
 Cartridge images and commercial game data are never committed. Hashes may be
 recorded so a lawful local copy can be matched to the test result.
 
+## v0.5.15 checks
+
+- Korean Pokémon Silver (AAXK): the reporter confirmed the Detect GBA startup
+  warning was resolved on hardware with a test build. The original warning
+  was not reproduced on the host. Direct and BIOS entry registers are covered
+  by [color_boot_registers_test.cpp](../../tests/color_boot_registers_test.cpp).
+- Tales of Phantasia: Narikiri Dungeon (AN6J), Japanese and Korean editions:
+  the PC core printed the selected character and caption as one 160×144 BMP.
+  Both results matched the source strips pixel by pixel after palette mapping.
+  [Printer regression tests](../../tests/gbprinter_test.cpp) cover strip order,
+  file collisions, write failures, retries and ROM changes.
+
 ## Still pending
 
-- User-reported Korean Pokemon Silver model-warning screen with Detect GBA On;
-  Off boots normally. Exact ROM/build/BIOS/suspend-state combination and root
-  cause are not established. This is not attributed to DSpico or GBARunner3.
+- DS/DSi SD-card checks for merged prints and save retries on the release build.
 - Real legacy `.ys*` fixtures remain untested. Synthetic versions 1-8 and
   variable tails are preflighted before large-array mutation, but loading does
   not duplicate all emulator RAM and is not a fully transactional operation.

@@ -48,12 +48,116 @@ static u8 sendPacket(u8 cmd, const std::vector<u8>& data = {},
     assert(sendGbPrinterByte(0) == 0x81);
     return sendGbPrinterByte(0);
 }
-static void finishPrint() {
+static void finishPrint(int frames = 120) {
     updateGbPrinter();
     assert(sendPacket(0x0f) == 0x06);
-    for (int i = 0; i < 120; ++i) updateGbPrinter();
+    for (int i = 0; i < frames; ++i) updateGbPrinter();
     assert(icon == ICON_NULL);
     assert(sendPacket(0x0f) == 0x04);
+}
+
+static void checkAn6jStrips(const std::filesystem::path& dir) {
+    const std::string base = (dir / "strips").string();
+    printerSetTestBasename(base.c_str());
+    initGbPrinter();
+    for (int count : {8, 1}) {
+        assert(sendPacket(1) == 0);
+        assert(sendPacket(0x0f) == 0);
+        const u8 fill = count == 8 ? 0xff : 0x00;
+        // Five RLE runs of 128 bytes make one 160x16 DATA packet.
+        const std::vector<u8> row = {0xfe, fill, 0xfe, fill, 0xfe, fill,
+                                     0xfe, fill, 0xfe, fill};
+        for (int i = 0; i < count; ++i)
+            assert(sendPacket(4, row, 1) == (i ? 0x08 : 0));
+        assert(sendPacket(0x0f) == 0x08);
+        assert(sendPacket(4) == 0x08);
+        // AN6J retries the strip instead of printing if Full is missing.
+        assert(sendPacket(0x0f) == 0x0c);
+        assert(sendPacket(0x0f) == 0x0c);
+        const u8 margin = count == 8 ? 0x10 : 0x13;
+        assert(sendPacket(2, {1, margin, 0, 0x3f}) == 0x08);
+        finishPrint(count * 16);
+    }
+    assert(sendPacket(1) == 0 && sendPacket(0x0f) == 0);
+    const auto first = bytes(dir / "strips-0.bmp");
+    assert(first[54] == 255 && first[58] == 170 && first[62] == 85 && first[66] == 0);
+    assert(!std::filesystem::exists(dir / "strips-1.bmp"));
+    assert(int32_t(le32(first, 22)) == -144 && first.size() == 70 + 80 * 144);
+    assert(le32(first, 2) == first.size() && le32(first, 34) == 80 * 144);
+    assert(first[70] == 0x33 && first[70 + 80 * 128 - 1] == 0x33);
+    assert(first[70 + 80 * 128] == 0 && first.back() == 0);
+}
+
+static void checkContinuation(const std::filesystem::path& dir) {
+    namespace fs = std::filesystem;
+    const std::string base = (dir / "page").string();
+    printerSetTestBasename(base.c_str());
+    initGbPrinter();
+    auto strip = [](u8 margin, u8 colors) {
+        assert(sendPacket(1) == 0);
+        sendPacket(4, std::vector<u8>(640, 0xff));
+        sendPacket(4);
+        assert(sendPacket(2, {1, margin, colors, 0x40}) == 0x08);
+    };
+    strip(0x10, 0xe4);
+    finishPrint();
+    const auto path = dir / "page-0.bmp";
+    const auto prior = bytes(path);
+    for (int failure : {1, 2, 3}) {
+        printerTestFailure = failure;
+        strip(0, 0x1b);
+        updateGbPrinter();
+        assert(sendPacket(0x0f) == 0x48 && bytes(path) == prior);
+        assert(!fs::exists(path.string() + ".tmp") && !fs::exists(path.string() + ".bak"));
+    }
+    printerTestFailure = 0;
+    sendPacket(2, {1, 0, 0x1b, 0x40});
+    finishPrint();
+    strip(3, 0xe4);
+    finishPrint();
+    const auto page = bytes(path);
+    assert(page.size() == 70 + 48 * 80 && page[70] == 0x33);
+    assert(page[70 + 80 * 16] == 0 && page.back() == 0x33);
+    strip(0x13, 0xe4);
+    finishPrint();
+    assert(bytes(path) == page && bytes(dir / "page-1.bmp") == prior);
+    strip(0x10, 0xe4);
+    finishPrint();
+    initGbPrinter();
+    strip(3, 0xe4);
+    finishPrint();
+    assert(bytes(dir / "page-2.bmp") == prior && bytes(dir / "page-3.bmp") == prior);
+    strip(0x10, 0xe4);
+    finishPrint();
+    for (int i = 0; i < 601; ++i) updateGbPrinter();
+    strip(3, 0xe4);
+    finishPrint();
+    assert(bytes(dir / "page-4.bmp") == prior && bytes(dir / "page-5.bmp") == prior);
+    strip(0x10, 0xe4);
+    finishPrint();
+    const auto replaced = dir / "page-6.bmp";
+    std::ofstream(replaced, std::ios::binary) << "user file";
+    strip(3, 0xe4);
+    updateGbPrinter();
+    assert(sendPacket(0x0f) == 0x48 && fs::file_size(replaced) == 9);
+    assert(!fs::exists(replaced.string() + ".tmp"));
+    initGbPrinter();
+    strip(0x13, 0); // An explicit white map with normal exposure remains white.
+    finishPrint();
+    const auto white = bytes(dir / "page-7.bmp");
+    assert(white[70] == 0 && white[54] == 255);
+    // A different 128-line print must not absorb AN6J's separate footer pattern.
+    sendPacket(1);
+    for (int i = 0; i < 8; ++i) sendPacket(4, std::vector<u8>(640, 0xff));
+    sendPacket(4);
+    sendPacket(2, {1, 0x10, 0xe4, 0x40});
+    finishPrint(128);
+    sendPacket(1);
+    sendPacket(4, std::vector<u8>(640, 0xff));
+    sendPacket(4);
+    sendPacket(2, {1, 0x13, 0, 0x3f});
+    finishPrint();
+    assert(fs::exists(dir / "page-9.bmp"));
 }
 
 int main() {
@@ -62,6 +166,8 @@ int main() {
         ("gameyob-printer-" + std::to_string(
             std::chrono::steady_clock::now().time_since_epoch().count()));
     assert(fs::create_directory(dir));
+    checkAn6jStrips(dir);
+    checkContinuation(dir);
     const std::string base = (dir / "synthetic").string();
     printerSetTestBasename(base.c_str());
     initGbPrinter();
@@ -69,14 +175,16 @@ int main() {
     assert(sendPacket(0x0f) == 0);
     std::vector<u8> tile(16, 0);
     for (int i = 0; i < 16; i += 2) tile[i] = 0xff; // color index 1.
-    assert(sendPacket(4, tile, 0, false) == 0);
+    // The checksum flag belongs to this packet, not the following retry.
+    assert(sendPacket(4, tile, 0, false) == CHECKSUM_ERROR);
     assert(imageSize == 0 && (status & CHECKSUM_ERROR));
-    assert(sendPacket(4, tile) & CHECKSUM_ERROR);
+    assert(sendPacket(4, tile) == 0);
     assert(imageSize == 16 && (status & READY));
     sendPacket(4, std::vector<u8>(16, 0)); // Split DATA, same sheet.
     assert(imageSize == 32);
     unsigned retained = imageSize;
-    sendPacket(4, std::vector<u8>(16, 0xff), 0, false);
+    assert(sendPacket(4, std::vector<u8>(16, 0xff), 0, false) ==
+           (READY | CHECKSUM_ERROR));
     assert(imageSize == retained && image[0] == 0xff);
     assert(sendPacket(2, {1, 0x13, 0xe4, 0x40}, 0, false) & READY);
     assert(printCounter == 0 && imageSize == retained);
@@ -96,23 +204,35 @@ int main() {
     sendPacket(2, {2, 0, 0xe4, 0x40});
     assert((status & PACKET_ERROR) && printCounter == 0);
     sendPacket(4); // Empty DATA required before PRINT.
+    assert(sendPacket(0x0f) == 0x0c);
+    sendPacket(2, {1, 0x13, 0xe4, 0x40}, 1); // Compression is DATA-only.
+    assert((status & PACKET_ERROR) && !printCounter);
     sendPacket(2, {1, 0x13, 0xe4, 0x40});
     const fs::path first = dir / "synthetic-0.bmp";
     printerTestFailure = 1;
     updateGbPrinter();
     assert(!fs::exists(first) && imageSize == retained && (status & READY));
     assert(std::string(lastLog).find("write/flush") != std::string::npos);
+    // Failed host writes must end guest polling with ER2, not READY forever.
+    assert(sendPacket(0x0f) == 0x48);
+    assert(sendPacket(0x0f) == 0x48);
     sendPacket(2, {1, 0x13, 0xe4, 0x40});
     printerTestFailure = 2;
     updateGbPrinter();
     assert(!fs::exists(first) && imageSize == retained);
+    assert(sendPacket(0x0f) == 0x48);
     sendPacket(2, {1, 0x13, 0xe4, 0x40});
     printerTestFailure = 3;
     updateGbPrinter();
     assert(!fs::exists(first) && imageSize == retained);
+    assert(sendPacket(0x0f) == 0x48 && icon == ICON_NULL);
     printerTestFailure = 0;
     sendPacket(2, {1, 0x13, 0xe4, 0x40});
+    assert(sendPacket(1) == READY); // Accepted job waiting for its first VBlank.
+    updateGbPrinter();
+    assert(sendPacket(1) == (PRINTING | IMAGE_FULL)); // INIT ignored while busy.
     finishPrint();
+    assert(sendPacket(1) == 0); // New connection must not see stale completion.
     const auto bmp = bytes(first); // Independent BMP layout/pixel assertions.
     assert(bmp.size() == 70 + 160 * 16 / 2);
     assert(bmp[0] == 'B' && bmp[1] == 'M');
@@ -151,11 +271,16 @@ int main() {
     printerSetTestBasename(badBase.c_str());
     initGbPrinter();
     sendPacket(4, tile);
+    assert(sendPacket(1, {}, 0, false) == (READY | CHECKSUM_ERROR));
+    assert(imageSize == 16);
+    assert(sendPacket(1) == 0 && imageSize == 0);
+    sendPacket(4, tile);
     sendPacket(4);
     sendPacket(2, {1, 0, 0xe4, 0x40});
     updateGbPrinter();
     assert(imageSize == 16 && !fs::exists(dir / "missing"));
     assert(std::string(lastLog).find("open failed") != std::string::npos);
+    assert(sendPacket(0x0f) == 0x48);
     // Incomplete packets time out without accepting partial image bytes.
     sendGbPrinterByte(0x88);
     sendGbPrinterByte(0x33);

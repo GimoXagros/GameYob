@@ -577,12 +577,15 @@ handleSoundReg:
             return;
             // Special register, used by the gameboy bios
         case 0x50:
+            if (!biosOn || !(val & 1))
+                return;
             biosOn = 0;
             if (romFile->getMBC() == MMM01)
                 refreshMmm01Banks();
             else
                 memory[0x0] = romFile->romSlot0;
-            initGameboyMode();
+            // End this batch: the CPU's cached fetch pointer still targets BIOS.
+            cyclesToExecute = 0;
             return;
         case 0x55: // CGB DMA
             if (gbMode == CGB)

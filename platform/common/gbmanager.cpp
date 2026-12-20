@@ -366,11 +366,16 @@ void mgr_selectRom() {
         unmuteSND();
 }
 
-void mgr_save() {
-    if (gameboy)
-        gameboy->saveGame();
-    if (gb2)
-        gb2->saveGame();
+bool mgr_save(bool pendingOnly) {
+    bool saved = true;
+    Gameboy* players[] = {gameboy, gb2};
+    for (Gameboy* player : players) {
+        if (!player || player->borderProbeActive)
+            continue;
+        if (pendingOnly ? !player->gameboySyncAutosave() : player->saveGame() != 0)
+            saved = false;
+    }
+    return saved;
 }
 
 void mgr_updateVBlank() {

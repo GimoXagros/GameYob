@@ -14,6 +14,11 @@ int main(int argc, char** argv) {
     assert(file != NULL);
     const char prefix[] = "GameYob";
     file_write(prefix, 1, sizeof(prefix) - 1, file);
+    assert(file_flush(file));
+    assert(file_getSize(file) == static_cast<int>(sizeof(prefix) - 1));
+    file_seek(file, -1, SEEK_SET);
+    file_write(prefix, 1, sizeof(prefix) - 1, file);
+    assert(!file_flush(file));
     assert(file_getSize(file) == static_cast<int>(sizeof(prefix) - 1));
 
     file_setSize(file, 4096);
@@ -22,7 +27,7 @@ int main(int argc, char** argv) {
     char readback[sizeof(prefix)] = {};
     file_read(readback, 1, sizeof(prefix) - 1, file);
     assert(strcmp(readback, prefix) == 0);
-    file_close(file);
+    assert(file_close(file));
 
     file = file_open(path, "rb");
     assert(file != NULL);
@@ -30,7 +35,7 @@ int main(int argc, char** argv) {
     char line[8] = "stale";
     file_gets(line, sizeof(line), file);
     assert(line[0] == '\0');
-    file_close(file);
+    assert(file_close(file));
 
     fs_deleteFile(path);
     assert(!file_exists(path));

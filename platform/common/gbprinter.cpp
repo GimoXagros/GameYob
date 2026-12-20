@@ -24,14 +24,18 @@ void printLog(const char*, ...);
 
 // Protocol: Pan Docs e196504 (2026-04-19). Printable RAM is 160x200/4.
 enum { WIDTH = 160, MAX_IMAGE = 8000, MAX_PACKET = 0x280 };
-enum { READY = 0x08, REQUESTED = 0x04, PRINTING = 0x02,
-       CHECKSUM_ERROR = 0x01, PACKET_ERROR = 0x10 };
+enum { READY = 0x08, IMAGE_FULL = 0x04, PRINTING = 0x02,
+       CHECKSUM_ERROR = 0x01, PACKET_ERROR = 0x10, OTHER_ERROR = 0x40 };
 static u8 image[MAX_IMAGE], packet[MAX_PACKET];
 static unsigned imageSize, packetSize, packetRead, checksum, expectedChecksum, phase;
 static unsigned packetIdleFrames;
-static u8 command, compression, status, palette;
+static u8 command, compression, status, palette, margins;
 static bool packetInvalid, emptyDataReceived;
 static int printCounter, nextNumber;
+// INIT may occur between strips. Only the current ROM's recent open page
+// can be extended; the first strip is already a readable BMP on disk.
+static unsigned openRows, openHash, joinFrames;
+static bool an6jStrip, awaitingFooter;
 static char outputBase[MAX_FILENAME_LEN];
 static void makeOutputPathStable() {
     // Sidecar basenames may be relative (notably a FAT 8.3 fallback). Pin
@@ -91,6 +95,7 @@ void initGbPrinter() {
     clearPacket();
     clearImage();
     nextNumber = 0;
+    openRows = joinFrames = 0;
     palette = 0xe4;
     outputBase[0] = '\0';
 #ifdef GBPRINTER_TEST
@@ -137,19 +142,9 @@ static bool decodeData(u8* result, unsigned capacity, unsigned* resultSize) {
     return true;
 }
 static void executePacket() {
-    if (checksum != expectedChecksum) {
-        status |= CHECKSUM_ERROR;
-        printLog("Printer checksum mismatch (%04x/%04x)\n", checksum, expectedChecksum);
-        return;
-    }
-    status &= ~CHECKSUM_ERROR;
-    if (packetInvalid || compression > 1) {
+    if (packetInvalid || compression > 1 || (command != 4 && compression)) {
         status |= PACKET_ERROR;
         printLog("Printer packet length/compression error\n");
-        return;
-    }
-    if (command == 1 && packetSize == 0) {
-        clearImage();
         return;
     }
     if (command == 4) {
@@ -187,6 +182,7 @@ static void executePacket() {
     if (command == 2 && packetSize == 4) {
         const u8 sheets = packet[0];
         if (sheets == 0) { // Line-feed only, no image output.
+            joinFrames = 0;
             status &= ~PACKET_ERROR;
             return;
         }
@@ -195,8 +191,11 @@ static void executePacket() {
             printLog("Printer PRINT unsupported copies or incomplete image\n");
             return;
         }
-        palette = packet[2];
-        status &= ~PACKET_ERROR;
+        margins = packet[1];
+        // AN6J sends an all-white map at exposure 0x3f for real image data.
+        an6jStrip = !packet[2] && packet[3] == 0x3f;
+        palette = an6jStrip ? 0xe4 : packet[2];
+        status &= ~(PACKET_ERROR | OTHER_ERROR);
         printCounter = 1; // Never perform filesystem I/O in serial completion.
         return;
     }
@@ -206,6 +205,29 @@ static void executePacket() {
     }
     status |= PACKET_ERROR;
     printLog("Printer unsupported command or length (%02x/%u)\n", command, packetSize);
+}
+static u8 finishPacket() {
+    // Nintendo manual, ch. 9 sections 3-5: SUM describes this packet; a valid
+    // INIT replies with cleared status unless the printer is busy.
+    if (checksum != expectedChecksum) {
+        status |= CHECKSUM_ERROR;
+        printLog("Printer checksum mismatch (%04x/%04x)\n", checksum, expectedChecksum);
+        return status;
+    }
+    status &= ~CHECKSUM_ERROR;
+    if (command == 1 && !compression && packetSize == 0) {
+        if (!printCounter) clearImage();
+        return status;
+    }
+    // A valid DATA end seals even a short strip. Games polling before
+    // PRINT need Full (bit 2) as well as Untran (bit 3), or they resend
+    // the same image. Keep the DATA/PRINT acknowledgements unchanged.
+    if (command == 0x0f && !packetSize && !compression && status == READY &&
+            imageSize && emptyDataReceived && !printCounter)
+        return READY | IMAGE_FULL;
+    const u8 answer = status; // DATA and PRINT affect subsequent polls.
+    executePacket();
+    return answer;
 }
 u8 sendGbPrinterByte(u8 value) {
     u8 answer = 0;
@@ -236,8 +258,7 @@ u8 sendGbPrinterByte(u8 value) {
     case 8: expectedChecksum |= static_cast<unsigned>(value) << 8; phase = 9; break;
     case 9: answer = 0x81; phase = 10; break;
     case 10:
-        answer = status; // Command takes effect after this response byte.
-        executePacket();
+        answer = finishPacket();
         clearPacket();
         return answer;
     }
@@ -246,25 +267,51 @@ u8 sendGbPrinterByte(u8 value) {
 static void put32(u8* p, unsigned n) {
     for (int i = 0; i < 4; ++i) p[i] = static_cast<u8>(n >> (i * 8));
 }
+static unsigned printHash(unsigned hash, const u8* data, unsigned size) {
+    for (unsigned i = 0; i < size; ++i)
+        hash = (hash ^ data[i]) * 16777619U;
+    return hash;
+}
+
+static bool replaceStrip(const char* temporary, const char* destination) {
+    // FAT cannot rename over an existing file. Retain the first strip on failure.
+    char backup[MAX_FILENAME_LEN + 8];
+    snprintf(backup, sizeof(backup), "%s.bak", destination);
+    struct stat info;
+    if (stat(backup, &info) == 0 || errno != ENOENT || rename(destination, backup) != 0)
+        return false;
+    if (checkedRename(temporary, destination) != 0) {
+        if (rename(backup, destination) != 0)
+            printLog("Printer previous strip retained at %s\n", backup);
+        return false;
+    }
+    if (remove(backup) != 0)
+        printLog("Printer previous strip retained at %s\n", backup);
+    return true;
+}
+
 static bool saveImage() {
     if (!outputBase[0]) {
         printLog("Printer output path unavailable\n");
         return false;
     }
-    // Every PRINT is numbered; existing images are never opened for writing.
+    // AN6J repeats the top margin on the footer after a 128-line print.
+    const bool join = joinFrames && (!(margins & 0xf0) ||
+        (awaitingFooter && an6jStrip && margins == 0x13 && imageSize == 640));
     char destination[MAX_FILENAME_LEN + 32] = {0};
     char temporary[MAX_FILENAME_LEN + 40];
-    for (; nextNumber < 100000; ++nextNumber) {
+    for (; join || nextNumber < 100000; ++nextNumber) {
         const int n = snprintf(destination, sizeof(destination), "%s-%d.bmp",
-                               outputBase, nextNumber);
+                               outputBase, nextNumber - (join ? 1 : 0));
         if (n < 0 || static_cast<size_t>(n) >= sizeof(destination)) break;
+        if (join) break;
         struct stat info;
         if (stat(destination, &info) == 0) continue;
         if (errno == ENOENT) break;
         printLog("Printer output path check failed (%d)\n", errno);
         return false;
     }
-    if (nextNumber == 100000 || !destination[0] ||
+    if ((!join && nextNumber == 100000) || !destination[0] ||
             strlen(destination) >= MAX_FILENAME_LEN) {
         printLog("Printer output path too long or no free number\n");
         return false;
@@ -282,8 +329,9 @@ static bool saveImage() {
     }
     const unsigned rows = (imageSize + 39) / 40;
     const unsigned height = (rows + 15) / 16 * 16;
-    const unsigned pixelSize = WIDTH * height / 2;
-    if (!height || height > 208 || pixelSize > 16640) {
+    const unsigned totalHeight = height + (join ? openRows : 0);
+    const unsigned pixelSize = WIDTH * totalHeight / 2;
+    if (!height || height > 208 || totalHeight > 65535) {
         printLog("Printer image dimensions invalid\n");
         return false;
     }
@@ -298,17 +346,32 @@ static bool saveImage() {
     put32(header + 10, sizeof(header));
     put32(header + 14, 40);
     put32(header + 18, WIDTH);
-    put32(header + 22, static_cast<unsigned>(-static_cast<int>(height)));
+    put32(header + 22, 0u - totalHeight);
     header[26] = 1; header[28] = 4;
     put32(header + 34, pixelSize);
     put32(header + 38, 2834); put32(header + 42, 2834);
     put32(header + 46, 4);
     for (unsigned i = 0; i < 4; ++i) {
-        const u8 shade = static_cast<u8>(255 - 85 * ((palette >> (i * 2)) & 3));
+        const u8 shade = static_cast<u8>(255 - 85 * i);
         header[54 + i * 4] = header[55 + i * 4] = header[56 + i * 4] = shade;
     }
     bool ok = checkedWrite(header, sizeof(header), f) == sizeof(header);
     u8 row[80];
+    unsigned hash = printHash(2166136261U, header, sizeof(header));
+    if (join && ok) {
+        FILE* prior = fopen(destination, "rb");
+        ok = prior && fread(row, 1, sizeof(header), prior) == sizeof(header);
+        unsigned previous = ok ? printHash(2166136261U, row, sizeof(header)) : 0;
+        for (unsigned y = 0; ok && y < openRows; ++y) {
+            ok = fread(row, 1, sizeof(row), prior) == sizeof(row) &&
+                 checkedWrite(row, sizeof(row), f) == sizeof(row);
+            if (!ok) break;
+            previous = printHash(previous, row, sizeof(row));
+            hash = printHash(hash, row, sizeof(row));
+        }
+        ok = ok && previous == openHash && fgetc(prior) == EOF && !ferror(prior);
+        if (prior && fclose(prior) != 0) ok = false;
+    }
     for (unsigned y = 0; ok && y < height; ++y) {
         memset(row, 0, sizeof(row));
         for (unsigned x = 0; x < WIDTH; ++x) {
@@ -320,28 +383,38 @@ static bool saveImage() {
                 color = ((image[offset] >> bit) & 1) |
                         (((image[offset + 1] >> bit) & 1) << 1);
             }
+            // Keep a single BMP color table even if the next strip changes palette.
+            color = (palette >> (color * 2)) & 3;
             if (x & 1) row[x / 2] |= color;
             else row[x / 2] = color << 4;
         }
         ok = checkedWrite(row, sizeof(row), f) == sizeof(row);
+        hash = printHash(hash, row, sizeof(row));
     }
     if (ok) ok = checkedFlush(f) == 0;
     if (fclose(f) != 0) ok = false;
     // A second collision check avoids replacing an image created while this
     // staged file was being written. No existing destination is opened.
-    if (ok && (stat(destination, &info) == 0 || errno != ENOENT))
+    if (ok && !join && (stat(destination, &info) == 0 || errno != ENOENT))
         ok = false;
-    if (ok) ok = checkedRename(temporary, destination) == 0;
+    if (ok) ok = join ? replaceStrip(temporary, destination) :
+                       checkedRename(temporary, destination) == 0;
     if (!ok) {
         printLog("Printer output write/flush/close/rename failed (%d)\n", errno);
         remove(temporary);
         return false;
     }
-    ++nextNumber;
+    if (!join) ++nextNumber;
+    openRows = totalHeight;
+    openHash = hash;
+    awaitingFooter = !join && an6jStrip && margins == 0x10 && imageSize == 5120;
+    // Stop joining after ten seconds of guest time outside the busy interval.
+    joinFrames = (margins & 0x0f) ? 0 : 600;
     printLog("Printer image saved: %s\n", destination);
     return true;
 }
 void updateGbPrinter() {
+    if (joinFrames && !printCounter) --joinFrames;
     if (phase && ++packetIdleFrames >= 6) {
         clearPacket(); // Abandoned/incomplete packet, measured in guest VBlanks.
         printLog("Printer serial packet timeout\n");
@@ -353,10 +426,14 @@ void updateGbPrinter() {
         return;
     }
     const unsigned printedHeight = ((imageSize + 39) / 40 + 15) / 16 * 16;
-    if (!saveImage()) return; // Data retained for an explicit PRINT retry.
+    if (!saveImage()) {
+        // Report ER2 to polling games, retaining the image for a PRINT retry.
+        status |= OTHER_ERROR;
+        return;
+    }
     imageSize = 0;
     emptyDataReceived = false;
-    status = (status & ~(READY | PACKET_ERROR)) | REQUESTED | PRINTING;
+    status = (status & ~(READY | PACKET_ERROR)) | IMAGE_FULL | PRINTING;
     displayIcon(ICON_PRINTER);
     // Retain the legacy height-based busy interval in guest VBlanks. This is
     // an emulator approximation, not a measured physical print duration.

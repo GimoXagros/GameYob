@@ -202,6 +202,7 @@ DTCM_BSS
 ;
 
 int Gameboy::runOpcode(int cycles) {
+    const bool startedInBios = biosOn;
     cyclesToExecute = cycles;
     // Having these commonly-used registers in local variables should improve speed
     u8* pcAddr;
@@ -2518,5 +2519,10 @@ end:
     g_gbRegs.af.b.l = locF;
     g_gbRegs.pc.w += (pcAddr-firstPcAddr);
     g_gbRegs.sp.w = locSP;
+    if (startedInBios && !biosOn) {
+        // FF50 handoff must use the live PC/SP, after flushing cached flags.
+        gbRegs = g_gbRegs;
+        initGameboyMode();
+    }
     return totalCycles;
 }

@@ -1,3 +1,14 @@
+Version 0.5.15 (2026-12-21):
+- Correct CGB/AGB cartridge entry and BIOS handoff. Add active mode, CGB
+  flag, Detect GBA setting, BIOS presence and PC to Debug > ROM Info.
+- Preserve pending SRAM and RTC writes for retry, check both local players
+  on exit, and stage state saves before replacing the destination.
+- Avoid stale FAT aliases across directories and guard against accidental
+  truncation after an unsuccessful save-file open.
+- Improve printer acknowledgements, checksum and failure status reporting.
+  Handle AN6J's zero palette and combine consecutive strips in one BMP.
+- Expand regression tests and update English, Korean and Japanese guides.
+
 Version 0.5.14 (2026-12-17):
 
 - Move DS menu rendering, console setup and border file I/O out of VBlank IRQ.

@@ -85,6 +85,10 @@
     <string key="Error opening gameyob.ini.">Error opening gameyob.ini.</string>
     <string key="Error opening file for writing.">Error opening file for writing.</string>
     <string key="State doesn't exist.">State doesn't exist.</string>
+    <string key="Error writing file.">Error writing file.</string>
+    <string key="State path too long.">State path too long.</string>
+    <string key="Check .yt* and .yb* files.">Check .yt* and .yb* files.</string>
+    <string key="SRAM save failed. Retry exit.">SRAM save failed. Retry exit.</string>
     <string key="State is incompatible.">State is incompatible.</string>
     <string key="Language loaded.">Language loaded.</string>
     <string key="Invalid language file.">Invalid language file.</string>

@@ -283,6 +283,7 @@ void Gameboy::writeClockStruct() {
     if (!borderProbeActive && autoSavingEnabled && saveFile != NULL) {
         file_seek(saveFile, getNumSramBanks()*0x2000, SEEK_SET);
         file_write(&gbClock, 1, sizeof(gbClock), saveFile);
+        autosaveClock = CLOCK_WRITTEN;
         saveModified = true;
     }
 }

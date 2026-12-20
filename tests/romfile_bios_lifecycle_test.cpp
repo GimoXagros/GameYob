@@ -25,8 +25,12 @@ static int liveFiles = 0;
 static bool shortBiosRead = false;
 static bool failBiosSeek = false;
 static bool failSaveRead = false;
+static bool failSaveOpen = false;
 static bool failClockRead = false;
 static bool failStateOpen = false;
+static bool failStateWrite = false;
+static bool shortSramWrite = false;
+static bool shortClockWrite = false;
 bool biosExists = false;
 bool gbsMode = false;
 u8 gbsHeader[0x70] = {};
@@ -144,10 +148,29 @@ bool mgr_isInternalClockGb(Gameboy*) { return false; }
 void nifiStop() { ++nifiStops; stoppedForTeardown = true; }
 bool file_exists(const char*) { return false; }
 void fs_deleteFile(const char*) {}
-void file_flush(FileHandle* handle) { fflush(handle->file); }
+static bool failFlush = false;
+static bool failClose = false;
+static bool loseTemporary = false;
+bool file_flush(FileHandle* handle) {
+    const bool ok = fflush(handle->file) == 0 && !ferror(handle->file) &&
+        !handle->writeFailed && !failFlush;
+    handle->writeFailed = false;
+    return ok;
+}
 void file_putc(char value, FileHandle* handle) { fputc(value, handle->file); }
 void file_setSize(FileHandle*, size_t) {}
 void file_write(const void* source, int size, int count, FileHandle* handle) {
+    if (failStateWrite && count == 0x200) {
+        // Keep the partial file but make subsequent writes fail.
+        assert(freopen(handle->filename, "rb", handle->file));
+    }
+    if ((shortSramWrite && (size == 512 || count == 0x2000)) ||
+            (shortClockWrite && count == sizeof(ClockStruct))) {
+        if (!shortClockWrite)
+            fwrite(source, 1, size * count / 2, handle->file);
+        handle->writeFailed = true;
+        return;
+    }
     if (handle && handle->file && source && size > 0 && count > 0)
         fwrite(source, size, count, handle->file);
 }
@@ -156,7 +179,9 @@ time_t getTime() { return 0; }
 void file_printf(FileHandle*, const char*, ...) {}
 
 FileHandle* file_open(const char* path, const char* mode) {
-    if (failStateOpen && strstr(path, ".yss") && mode[0] == 'w')
+    if (failSaveOpen && strstr(path, ".sav") && strcmp(mode, "r+b") == 0)
+        return NULL;
+    if (failStateOpen && mode[0] == 'w')
         return NULL;
     FILE* file = fopen(path, mode);
     if (!file) return NULL;
@@ -167,11 +192,14 @@ FileHandle* file_open(const char* path, const char* mode) {
     return handle;
 }
 const char* file_getPath(FileHandle* handle) { return handle->filename; }
-void file_close(FileHandle* handle) {
-    if (!handle) return;
-    fclose(handle->file);
+bool file_close(FileHandle* handle) {
+    if (!handle) return false;
+    const bool ok = fclose(handle->file) == 0 && !failClose;
+    if (loseTemporary)
+        assert(remove(handle->filename) == 0);
     delete handle;
     --liveFiles;
+    return ok;
 }
 void file_read(void* data, int size, int count, FileHandle* handle) {
     if (failSaveRead && count == 0x2000 && strstr(handle->filename, ".sav"))
@@ -406,6 +434,7 @@ int main(int argc, char** argv) {
     mgr_loadRom(rtcPath.c_str());
     if (!gameboy->externRam) return 22;
     gameboy->externRam[0] = 0x6b;
+    gameboy->gbClock.mbc3.s = 17;
     gameboy->saveGame();
     mgr_unloadRom();
     failClockRead = true;
@@ -418,6 +447,18 @@ int main(int argc, char** argv) {
     failClockRead = false;
     mgr_loadRom(rtcPath.c_str());
     if (!gameboy->externRam || gameboy->externRam[0] != 0x6b) return 24;
+    autoSavingEnabled = true;
+    gameboy->writeMemory(0, 0x0a);
+    gameboy->writeMemory(0x4000, 8);
+    shortClockWrite = true;
+    gameboy->writeMemory(0xa000, 42);
+    gameboy->gameboySyncAutosave();
+    shortClockWrite = false;
+    gameboy->gameboySyncAutosave();
+    mgr_unloadRom();
+    mgr_loadRom(rtcPath.c_str());
+    if (gameboy->gbClock.mbc3.s != 42) return 48;
+    autoSavingEnabled = false;
     mgr_unloadRom();
     mgr_loadRom(romPath);
     if (!biosExists || !gameboy->biosOn || gameboy->gbRegs.pc.w != 0 ||
@@ -438,20 +479,86 @@ int main(int argc, char** argv) {
     if (gameboy->saveState(-1)) return 35;
     failStateOpen = false;
     if (!gameboy->saveState(0)) return 36;
+    gameboy->gbRegs.pc.w = 0x4321;
+    failStateWrite = true;
+    if (gameboy->saveState(0)) return 37;
+    failStateWrite = false;
+    if (gameboy->loadState(0) != 0 || gameboy->gbRegs.pc.w != 0x2345)
+        return 38;
+    gameboy->gbRegs.pc.w = 0x4321;
+    failFlush = true;
+    if (gameboy->saveState(0)) return 42;
+    failFlush = false;
+    failClose = true;
+    if (gameboy->saveState(0)) return 43;
+    failClose = false;
+    loseTemporary = true;
+    if (gameboy->saveState(0)) return 50;
+    loseTemporary = false;
+    const std::string base = gameboy->getRomFile()->getStorageBasename();
+    for (const char* suffix : {".yt0", ".yb0"}) {
+        const std::string path = base + suffix;
+        if (firstByte(path.c_str()) != -1) return 44;
+        writeFixture(path.c_str(), 8, false);
+        if (gameboy->saveState(0) || firstByte(path.c_str()) != 0) return 45;
+        assert(remove(path.c_str()) == 0);
+    }
+    if (gameboy->loadState(0) != 0 || gameboy->gbRegs.pc.w != 0x2345)
+        return 46;
+    gameboy->gbRegs.pc.w = 0x4567;
+    if (!gameboy->saveState(0)) return 47;
     const std::string badState =
         std::string(gameboy->getRomFile()->getStorageBasename()) + ".ys1";
     writeFixture(badState.c_str(), 3, false);
     gameboy->gbRegs.pc.w = 0x3456;
     if (gameboy->loadState(1) == 0 || gameboy->gbRegs.pc.w != 0x3456)
         return 16;
-    if (gameboy->loadState(0) != 0 || gameboy->gbRegs.pc.w != 0x2345)
+    if (gameboy->loadState(0) != 0 || gameboy->gbRegs.pc.w != 0x4567)
         return 17;
+    mgr_unloadRom();
+    mgr_loadRom(largePath.c_str());
+    autoSavingEnabled = true;
+    gameboy->writeSram(511, 0x6d);
+    shortSramWrite = true;
+    gameboy->gameboySyncAutosave();
+    shortSramWrite = false;
+    gameboy->gameboySyncAutosave();
+    mgr_unloadRom();
+    mgr_loadRom(largePath.c_str());
+    if (gameboy->externRam[511] != 0x6d) return 39;
+    shortSramWrite = true;
+    if (gameboy->saveGame() == 0) return 40;
+    shortSramWrite = false;
+    if (gameboy->saveGame() != 0) return 41;
+    if (!mgr_startGb2(2)) return 52;
+    gb2->writeSram(511, gb2->externRam[511] ^ 0xff);
+    const u8 secondByte = gb2->externRam[511];
+    shortSramWrite = true;
+    if (mgr_save(autoSavingEnabled)) return 54;
+    shortSramWrite = false;
+    if (!mgr_save(autoSavingEnabled)) return 55;
+    mgr_unloadRom();
+    mgr_loadRom(largePath.c_str());
+    if (!mgr_startGb2(2) || gb2->externRam[511] != secondByte) return 53;
+    failFlush = true;
+    if (!mgr_save(autoSavingEnabled)) return 56; // No dirty sectors.
+    autoSavingEnabled = false;
+    if (mgr_save(autoSavingEnabled)) return 57;
+    failFlush = false;
+    if (!mgr_save(autoSavingEnabled)) return 58;
+    mgr_unloadRom();
+    failSaveOpen = true;
+    mgr_loadRom(largePath.c_str());
+    failSaveOpen = false;
+    if (firstByte(largeSave.c_str()) != 0x5a) return 49;
+    if (!mgr_save(false) || !mgr_save(true)) return 59;
     mgr_unloadRom();
     mgr_loadRom(gbsPath.c_str());
     if (!gbsMode || gameboy->biosOn || gameboy->gbRegs.pc.w != 0x100)
         return 13;
     mgr_unloadRom();
     mgr_exit();
+    if (liveFiles != 0) return 51;
     printf("PASS: 1000 production manager load/unload cycles, NiFi stop count=%d\n", nifiStops);
     return 0;
 #endif

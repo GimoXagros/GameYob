@@ -8,6 +8,8 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <errno.h>
+#include <sys/stat.h>
 #include <dirent.h>
 #include <unistd.h>
 #include "error.h"
@@ -35,6 +37,7 @@ const int MAX_WAIT_CYCLES=1000000;
 
 Gameboy::Gameboy() : hram(highram+0xe00), ioRam(highram+0xf00) {
     saveFile=NULL;
+    autosaveClock = CLOCK_CLEAN;
     // The manager owns the pairing across resets and secondary ROM changes.
     linkedGameboy = NULL;
 
@@ -363,9 +366,12 @@ void Gameboy::initGameboyMode() {
                 initGFXPalette();
             break;
         case 1: // GBC
-            gbRegs.af.b.h = 0x11;
-            if (gbaModeOption)
-                gbRegs.bc.b.h |= 1;
+            // Pan Docs, CPU registers at cartridge entry: AGB increments B,
+            // clearing Z; neither color boot uses the DMG C, DE or HL.
+            gbRegs.af.w = gbaModeOption ? 0x1100 : 0x1180;
+            gbRegs.bc.w = gbaModeOption ? 0x0100 : 0x0000;
+            gbRegs.de.w = 0xFF56;
+            gbRegs.hl.w = 0x000D;
             gbMode = CGB;
             break;
         case 2: // SGB
@@ -856,16 +862,28 @@ void Gameboy::printRomInfo() {
     printf("Cartridge type: %.2x (%s)\n", romFile->getMapper(), mbcNames[romFile->getMBC()]);
     printf("ROM Size: %.2x (%d banks)\n", romFile->getRomSizeCode(), romFile->getNumRomBanks());
     printf("RAM Size: %.2x (%d banks)\n", romFile->getRamSize(), getNumSramBanks());
+    printf("CGB flag: %02X  Active: %s\n", romFile->getCgbFlag(),
+           sgbMode ? "SGB" : gbMode == CGB ? "GBC" : "GB");
+    printf("Detect GBA setting: %s\n", gbaModeOption ? "On" : "Off");
+    printf("BIOS found: %s  PC: %04X\n", biosExists ? "Yes" : "No", gbRegs.pc.w);
 }
 
 bool Gameboy::isRomLoaded() {
     return romFile != NULL;
 }
 
+#ifdef C_IO_FUNCTIONS
+static bool unusedSavePath(const char* path) {
+    struct stat info;
+    return stat(path, &info) != 0 && errno == ENOENT;
+}
+#endif
+
 int Gameboy::loadSave(int saveId)
 {
     if (borderProbeActive)
         return 1;
+    autosaveClock = CLOCK_CLEAN;
     if (saveFile != NULL) {
         file_close(saveFile);
         saveFile = NULL;
@@ -931,16 +949,31 @@ int Gameboy::loadSave(int saveId)
         // Extend the size of the file, or create it
         if (!saveFile) {
             // 3DS shouldn't run this part, it'll create the file automatically
+#ifdef C_IO_FUNCTIONS
+            // A failed r+b open is not proof that a save is missing.
+            if (!unusedSavePath(savename))
+                return 1;
+#endif
             saveFile = file_open(savename, "wb");
             if (!saveFile)
                 return 1;
             file_seek(saveFile, neededFileSize-1, SEEK_SET);
             file_putc(0, saveFile);
 
-            file_close(saveFile);
-            saveFile = file_open(savename, "r+b");
-            if (!saveFile)
+#ifdef C_IO_FUNCTIONS
+            if (!file_close(saveFile)) {
+                saveFile = NULL;
                 return 1;
+            }
+#else
+            file_close(saveFile);
+#endif
+            saveFile = file_open(savename, "r+b");
+            if (!saveFile || file_getSize(saveFile) < neededFileSize) {
+                file_close(saveFile);
+                saveFile = NULL;
+                return 1;
+            }
             createdNewSave = true;
         }
         else {
@@ -1026,10 +1059,22 @@ int Gameboy::saveGame()
             break;
     }
 
-    file_flush(saveFile);
-    memset(dirtySectors, 0, sizeof(dirtySectors));
+    return flushSave() ? 0 : 1;
+}
 
-    return 0;
+bool Gameboy::flushSave() {
+#ifdef C_IO_FUNCTIONS
+    if (!file_flush(saveFile)) {
+        if (autosaveClock == CLOCK_WRITTEN)
+            autosaveClock = CLOCK_RETRY;
+        return false;
+    }
+#else
+    file_flush(saveFile);
+#endif
+    autosaveClock = CLOCK_CLEAN;
+    memset(dirtySectors, 0, sizeof(dirtySectors));
+    return true;
 }
 
 size_t Gameboy::getLinkSaveDataSize()
@@ -1080,13 +1125,13 @@ bool Gameboy::importLinkSaveData(const u8* input, size_t inputSize)
     return true;
 }
 
-void Gameboy::gameboySyncAutosave() {
+bool Gameboy::gameboySyncAutosave() {
     if (borderProbeActive)
-        return;
+        return true;
     // Unload and disabling autosave can happen before the next VBlank
     // promotes the first write to an active autosave.
     if ((!autosaveStarted && !saveModified) || saveFile == NULL)
-        return;
+        return true;
 
     int totalSectors = 0;
 
@@ -1102,7 +1147,6 @@ void Gameboy::gameboySyncAutosave() {
             }
             else
                 numSectors++;
-            dirtySectors[i] = false;
             totalSectors++;
         }
         else if (startSector != -1) {
@@ -1115,12 +1159,19 @@ void Gameboy::gameboySyncAutosave() {
     if (startSector != -1)
         writeSaveFileSectors(startSector, numSectors);
 
-    file_flush(saveFile);
+    // MBC3 writes its clock before the sector sync. Replay it only on error.
+    if (autosaveClock == CLOCK_RETRY) {
+        file_seek(saveFile, getNumSramBanks()*0x2000, SEEK_SET);
+        file_write(&gbClock, 1, sizeof(gbClock), saveFile);
+    }
+    if (!flushSave())
+        return false;
     printLog("SAVE %d sectors\n", totalSectors);
 
     saveModified = false;
     framesSinceAutosaveStarted = 0;
     autosaveStarted = false;
+    return true;
 }
 
 void Gameboy::updateAutosave() {
@@ -1173,21 +1224,61 @@ struct StateStruct {
     //   u8[20*18] sgbMap;
 };
 
+#ifdef C_IO_FUNCTIONS
+static bool installState(const char* temporary, const char* path, const char* backup) {
+    struct stat info;
+    if (stat(path, &info) != 0)
+        return errno == ENOENT && rename(temporary, path) == 0;
+    if (!S_ISREG(info.st_mode))
+        return false;
+#if defined(DS) || defined(_WIN32)
+    // FAT and Windows don't replace an existing destination with rename().
+    if (!unusedSavePath(backup) || rename(path, backup) != 0)
+        return false;
+    if (rename(temporary, path) != 0) {
+        if (rename(backup, path) != 0)
+            printLog("Previous state retained at %s\n", backup);
+        return false;
+    }
+    if (remove(backup) != 0)
+        printLog("Previous state retained at %s\n", backup);
+    return true;
+#else
+    (void)backup;
+    return rename(temporary, path) == 0;
+#endif
+}
+#endif
+
 bool Gameboy::saveState(int stateNum) {
-    if (!isRomLoaded() || borderProbeActive)
+    if (!isRomLoaded() || borderProbeActive || stateNum < -1 || stateNum > 9)
         return false;
 
     FileHandle* outFile;
     StateStruct state;
     char statename[MAX_FILENAME_LEN];
 
-    if (stateNum == -1)
-        snprintf(statename, sizeof(statename), "%s.yss",
-                 romFile->getStorageBasename());
-    else
-        snprintf(statename, sizeof(statename), "%s.ys%d",
-                 romFile->getStorageBasename(), stateNum);
+    const int length = snprintf(statename, sizeof(statename), "%s.ys%c",
+        romFile->getStorageBasename(), stateNum == -1 ? 's' : '0' + stateNum);
+    if (length < 4 || length >= (int)sizeof(statename)) {
+        printMenuMessage("State path too long.");
+        return false;
+    }
+#ifdef C_IO_FUNCTIONS
+    // Keep 8.3 sidecars valid. Never reuse files left by an interrupted save.
+    char temporary[MAX_FILENAME_LEN], backup[MAX_FILENAME_LEN];
+    strcpy(temporary, statename);
+    strcpy(backup, statename);
+    temporary[length - 2] = 't';
+    backup[length - 2] = 'b';
+    if (!unusedSavePath(temporary) || !unusedSavePath(backup)) {
+        printMenuMessage("Check .yt* and .yb* files.");
+        return false;
+    }
+    outFile = file_open(temporary, "wb");
+#else
     outFile = file_open(statename, "wb");
+#endif
 
     if (outFile == 0) {
         printMenuMessage("Error opening file for writing.");
@@ -1285,13 +1376,15 @@ bool Gameboy::saveState(int stateNum) {
     }
 
 #ifdef C_IO_FUNCTIONS
-    if (fflush(outFile->file) != 0 || ferror(outFile->file)) {
-        file_close(outFile);
+    const bool flushed = file_flush(outFile);
+    if (!file_close(outFile) || !flushed || !installState(temporary, statename, backup)) {
+        remove(temporary);
         printMenuMessage("Error writing file.");
         return false;
     }
-#endif
+#else
     file_close(outFile);
+#endif
     return true;
 }
 

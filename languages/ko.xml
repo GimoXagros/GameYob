@@ -85,6 +85,10 @@
     <string key="Error opening gameyob.ini.">gameyob.ini를 열 수 없습니다</string>
     <string key="Error opening file for writing.">쓰기 파일을 열 수 없습니다</string>
     <string key="State doesn't exist.">저장 상태가 없습니다</string>
+    <string key="Error writing file.">파일 쓰기 실패</string>
+    <string key="State path too long.">저장 경로가 너무 깁니다</string>
+    <string key="Check .yt* and .yb* files.">.yt* 및 .yb* 파일 확인 필요</string>
+    <string key="SRAM save failed. Retry exit.">저장 실패. 종료를 재시도하세요</string>
     <string key="State is incompatible.">호환되지 않는 저장 상태입니다</string>
     <string key="Language loaded.">언어를 불러왔습니다</string>
     <string key="Invalid language file.">올바르지 않은 언어 파일입니다</string>

@@ -153,7 +153,7 @@ class Gameboy {
         size_t getLinkSaveDataSize();
         bool exportLinkSaveData(u8* output, size_t outputSize);
         bool importLinkSaveData(const u8* input, size_t inputSize);
-        void gameboySyncAutosave();
+        bool gameboySyncAutosave();
         void updateAutosave();
 
         bool saveState(int num);
@@ -376,6 +376,8 @@ class Gameboy {
         bool dirtySectors[MAX_SRAM_SIZE/512];
         int numSaveWrites;
         bool autosaveStarted;
+        enum { CLOCK_CLEAN, CLOCK_WRITTEN, CLOCK_RETRY } autosaveClock;
+        bool flushSave();
 
 
         // mbc.cpp
