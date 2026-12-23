@@ -1,4 +1,4 @@
-# GameYob v0.5.15 user guide (English)
+# GameYob v0.5.16 user guide (English)
 
 ## 1. Choose a build
 
@@ -24,6 +24,8 @@ The default DS-family mapping uses the D-pad, A/B, Start, and Select as expected
 - Battery saves use `.sav`; the second local Game Boy uses `.sa2`. State files use `.ys0`–`.ys9`, while suspend uses `.yss`.
 - **Autosaving** controls background SRAM writes on DS builds. Always exit normally before removing power or the SD card.
 
+If a save cannot be opened or read at startup, press **A** to retry or **B** to choose a ROM. A failed write leaves the autosave setting unchanged. If a manual save shortcut pauses the game and opens the menu with an error, retry saving.
+
 If an SRAM write fails during Exit, Suspend or Quit to Launcher, keep the SD card inserted and retry. **Exit without saving** discards pending changes, not sectors already written. Keep any leftover `.yt*` (temporary) or `.yb*` (backup) state files until you have copied the whole folder to a safe place. This cannot protect against power loss or a save that could not be opened.
 
 ## 4. Settings and language
@@ -32,7 +34,7 @@ If an SRAM write fails during Exit, Suspend or Quit to Launcher, keep the SD car
 - **Select Language File** loads a UTF-8 INI, JSON, XML, YAML, or YML file after Custom is selected.
 - **Save Settings** writes `gameyobds.ini` and creates an English `gameyob_language.ini` template beside it if one does not exist. Existing custom templates are never overwritten.
 - **Console Output** selects Off, clock, FPS+clock, or debug logging.
-- **GB Printer** enables printer emulation. Successful print jobs are saved as numbered BMP files beside the ROM; back up the SD card before testing or printing important images. Consecutive strips of one print are combined in a single BMP. The first strip is saved immediately; a continuation updates that same numbered image. Multi-copy jobs and printer-paper margins/exposure effects are not currently represented in the BMP output.
+- **GB Printer** enables printer emulation. Successful print jobs are saved as numbered BMP files beside the ROM; back up the SD card before testing or printing important images. Consecutive strips of one print are combined in a single BMP. The first strip is saved immediately; a continuation updates that same numbered image. Multiple copies and physical paper effects are not simulated.
 - DS-only options include **Rumble Pak**, **GB Camera** (Inner/Outer on supported DSi hardware), and **Autosaving**.
 
 External language details and examples are in [the language-file guide](../../languages/README.md).
@@ -50,11 +52,11 @@ Place a cheat file beside the ROM with the same base name: `Game.gbc` uses `Game
 - **Select GBC BIOS** accepts an exact 0x900-byte `.bin` on DS and DSi. Reset or reload the game after selecting it, then choose the desired **GBC Bios** mode. **Save Settings** stores its absolute path as `biosfile` in `gameyobds.ini`. With no selected path, the legacy `gbc_bios.bin` lookup in GameYob's current working directory remains available. The BIOS is optional and not distributed.
 - **GBC Mode** offers Off, If Needed (CGB-only header `0xC0`), or On (CGB-compatible headers `0x80`/`0xC0`); On does not force monochrome-only headers into CGB mode. **SGB Mode** chooses Off, Prefer GBC, or Prefer SGB. **Detect GBA** is a boot identification flag, not a speed option. Reset/reload after changing these modes.
 
-## 7. v0.5.15 behavior and known limitation
+## 7. v0.5.16 behavior and known limitation
 
 SGB-border extraction may perform a disposable startup before normal play. Back up saves and do not mistake a brief startup delay for a hang. Fast-forward is L on the default DS mapping; **Detect GBA** is unrelated. The v0.5.14 FF8A reissue corrects intermittent white lines in Castlevania Legends during L fast-forward ([#8](https://github.com/GimoXagros/GameYob/issues/8)).
 
-For printer output, set **Settings → GB Printer → On** before starting a compatible game. GameYob includes packet/serial validation and staged BMP output. Completed numbered BMPs are written beside the ROM (for example, `game-0.bmp`) through a temporary `.tmp` file; keep free SD space and back up existing data. One-copy output is supported; paper margins and exposure are not reflected in the BMP. The two strips printed by Tales of Phantasia: Narikiri Dungeon form a single 160×144 BMP. Leave the SD card inserted until printing finishes. For a report, provide the build revision, ROM SHA-256, settings, and steps—not ROM/BIOS/save files or private printouts. Reprint old blank images. Existing numbered BMPs are not converted. Check the next free number after the game finishes printing.
+For printer output, set **Settings → GB Printer → On** before starting a compatible game. GameYob includes packet/serial validation and staged BMP output. Completed numbered BMPs are written beside the ROM (for example, `game-0.bmp`) through a temporary `.tmp` file; keep free SD space and back up existing data. One-copy output is supported. GameYob v0.5.16 approximates AN6J’s 75–125% density with four shades of gray; it does not simulate thermal paper. The two strips printed by Tales of Phantasia: Narikiri Dungeon form a single 160×144 BMP. Leave the SD card inserted until printing finishes. For a report, provide the build revision, ROM SHA-256, settings, and steps—not ROM/BIOS/save files or private printouts. Reprint old blank images. Existing numbered BMPs are not converted. Check the next free number after the game finishes printing.
 
 The earlier brief whole-screen black flicker has not been re-observed in the user's recent hardware runs, but no cause-linked general renderer fix is claimed. If it returns, record Scaling, Filter, Game Screen, border, and fast-forward settings and whether display recovers without Reset. The standard NDS builds do not enable the experimental staged renderer or video/HBlank trace builds. Diagnostic CSV behavior belongs only to separately labeled private builds.
 
@@ -70,6 +72,8 @@ Native 3DS-specific audio diagnostics are documented with the archived build and
 
 **Linking → Local Link** runs two Game Boy instances on one system. Use **Swap Focus** to control the other instance. Starting local link closes an active wireless session and initializes the second save exactly once. Local link currently uses the same loaded ROM for both instances.
 
+Only P1 can save, load or delete states and use Suspend. Use **Swap Focus** to return from P2. Suspend does not restore the two-player session.
+
 ### DS/DSi wireless
 
 **Wireless Link** uses raw local NiFi and does not require Internet access. Choose Host or Client and the same link type on both systems. Keep both devices nearby. DS, DSi, and 3DS DS-mode builds use this backend.
@@ -83,6 +87,8 @@ MBC3 and HuC3 clocks use elapsed host time, preserve the MBC3 halt/day-carry bit
 Patched ROMs are sized from their physical file, not only the often-stale header byte. Non-power-of-two layouts are mirrored safely, standard SRAM headers through 128 KiB are supported, and partial banks read as `0xFF`. The hardware MBC5 limit is 8 MiB; larger or unsupported custom mappers require mapper-specific implementation.
 
 ## 11. Troubleshooting
+
+**Missing print:** For non-ASCII ROM names, look for a numbered name such as `11D94C20-0.bmp` in the ROM folder. The eight characters may change depending on how you launched the game. Older builds may have saved prints in the launcher's emulator folder. Sort by modification time; existing BMPs are not moved.
 
 - If a language does not change, select English once, reselect the target language, and save settings. For Custom, verify UTF-8 encoding and unchanged English keys.
 - If an emulator replaces Unicode SD filenames with `?` before passing a directory entry to homebrew, GameYob cannot reconstruct those lost characters. Update the emulator or set `autoloadrom=/gb/your Korean filename.gbc` in `gameyobds.ini`; the value is UTF-8 and supports an absolute SD path.

@@ -25,7 +25,10 @@ class HostRunnerParserTest(unittest.TestCase):
         self.assertEqual(
             [Path(test[0][test[1]]).name for test in tests].count(
                 'gbgfx_stage_test'), 1)
-        self.assertEqual(sum(test[3] for test in tests), 5)
+        directory_tests = [Path(cmd[index]).name for cmd, index, _, uses_dir in tests
+                           if uses_dir]
+        self.assertEqual(len(directory_tests), sum(block.count('$(mktemp -d)') for block in blocks))
+        self.assertIn('save_transition_test', directory_tests)
 
     def test_multi_command_block_preserves_both_tests_and_directory(self):
         block = '''          g++ first.cpp -o /tmp/first

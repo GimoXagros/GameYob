@@ -89,6 +89,13 @@
     <string key="State path too long.">저장 경로가 너무 깁니다</string>
     <string key="Check .yt* and .yb* files.">.yt* 및 .yb* 파일 확인 필요</string>
     <string key="SRAM save failed. Retry exit.">저장 실패. 종료를 재시도하세요</string>
+    <string key="SRAM save failed. Retry save.">저장 실패. 다시 저장하세요</string>
+    <string key="Switch to P1 for states.">1P로 전환 후 사용하세요</string>
+    <string key="Cannot open save file.">세이브 파일을 열 수 없습니다</string>
+    <string key="A: Retry   B: Choose ROM">A: 재시도  B: ROM 선택</string>
+    <string key="Save failed. Setting unchanged.">저장 실패. 기존 설정 유지</string>
+    <string key="SRAM save failed. Retry link.">저장 실패. 링크를 재시도하세요</string>
+    <string key="SGB requires the same ROM.">SGB는 동일한 ROM이 필요합니다</string>
     <string key="State is incompatible.">호환되지 않는 저장 상태입니다</string>
     <string key="Language loaded.">언어를 불러왔습니다</string>
     <string key="Invalid language file.">올바르지 않은 언어 파일입니다</string>

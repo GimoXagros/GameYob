@@ -24,7 +24,7 @@ static void checkAttrBlock() {
     }
 }
 
-int main() {
+int main(int, char** argv) {
     checkAttrBlock();
     probingForBorder = true;
     fastForwardKey = false;
@@ -44,5 +44,19 @@ int main() {
             buttonsPressed != 0xff)
         return 3;
     probingForBorder = false;
+    const std::string rom = std::string(argv[0]) + ".manual.gb";
+    writeFixture(rom.c_str(), 0x10000, true, true);
+    mgr_init();
+    assert(mgr_loadRom(rom.c_str()));
+    autoSavingEnabled = false;
+    syntheticJustPressedKeys = 1 << FUNC_KEY_SAVE;
+    failFlush = true;
+    mgr_updateVBlank();
+    assert(syntheticMenuOpens == 2 && mgr_isPaused() && gameboy->isRomLoaded());
+    failFlush = false;
+    mgr_unpause();
+    mgr_updateVBlank();
+    assert(syntheticMenuOpens == 2 && !mgr_isPaused());
+    mgr_exit();
     return 0;
 }

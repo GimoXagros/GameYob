@@ -89,6 +89,13 @@
     <string key="State path too long.">保存パスが長すぎます</string>
     <string key="Check .yt* and .yb* files.">.yt* と .yb* を確認ください</string>
     <string key="SRAM save failed. Retry exit.">SRAM保存失敗。終了を再試行</string>
+    <string key="SRAM save failed. Retry save.">SRAM保存失敗。保存を再試行</string>
+    <string key="Switch to P1 for states.">ステート操作は1Pに切替</string>
+    <string key="Cannot open save file.">セーブを開けません</string>
+    <string key="A: Retry   B: Choose ROM">A: 再試行  B: ROM選択</string>
+    <string key="Save failed. Setting unchanged.">保存失敗。設定は変更なし</string>
+    <string key="SRAM save failed. Retry link.">保存失敗。リンクを再試行</string>
+    <string key="SGB requires the same ROM.">SGBには同じROMが必要です</string>
     <string key="State is incompatible.">互換性のないステートです</string>
     <string key="Language loaded.">言語を読み込みました</string>
     <string key="Invalid language file.">言語ファイルが不正です</string>

@@ -1,21 +1,19 @@
 # GameYob Custom · TODO
 
-Baseline / 기준: [v0.5.15](https://github.com/GimoXagros/GameYob/releases/tag/v0.5.15)
-([ff777e41e6c8](https://github.com/GimoXagros/GameYob/commit/ff777e41e6c8f55b454d06c66390657d01c5ba97)) ·
+Baseline / 기준: [v0.5.16](https://github.com/GimoXagros/GameYob/releases/tag/v0.5.16) · [Release notes / 변경 내역](docs/releases/v0.5.16.md) ·
 [Compatibility / 호환성](docs/features/emulation-compatibility.md) · [Guides / 가이드](docs/guides/user-guide.ko.md)
 
-## Proposed v0.5.16 / 다음 버전 제안
+## v0.5.16 results / 완료 및 후속 확인
 
-**Protect saves first, then verify printing and Local Link on DS/DSi.**
-This is a proposal, not a release commitment. Hardware rows require evidence,
-not a new implementation. A failed check should open a separate reproducible bug.
+S1 and S2 shipped. Users reported successful save/RTC, character printing
+and Local Link tests on development builds. The checks below cover remaining
+device combinations and failure cases, not three unresolved defects.
 
-1. **저장 보호(S1·S2):** 저장할 수 없는 상태를 알리고, 저장 실패 후에 설정 변경이나
-   연결이 그대로 진행되지 않게 한다. 실패를 주입한 자동 시험과 새 프로세스에서의 재읽기를 먼저 통과시킨다.
-2. **실기 확인(H1–H3):** v0.5.15를 대조군으로 저장·인쇄·로컬 링크를 시험한다.
-   v0.5.16 후보에서는 변경한 경로를 다시 시험한다. 두 버전의 결과를 섞지 않는다.
-3. **출시 판단:** [빌드·회귀 검사](BUILDING.md) 통과, 새 저장 손실이나 재현 가능한
-   진행 불가 문제 없음, 기종별 시험 결과와 미시험 범위 공개를 권장한다. SGB 전체 구현은 별도 과제로 둔다.
+- **S1·S2 완료:** [저장 전환 시험](tests/save_transition_test.cpp)에서 실패 후 재시도,
+  상태 복원 및 새 프로세스의 1P·2P SRAM/RTC 재읽기를 확인했다.
+- **H1·H2·H3 실기 정상 보고:** [호환성 기록](docs/features/emulation-compatibility.md)에
+  시험 빌드와 검증 범위를 기록했다. 두 기기 간 무선 링크(H4)는 로컬 링크와 별도다.
+- **다음 우선순위:** 무선 연결과 재접속(H4), 구버전 상태 사본(S3), 화면·음향 회귀(V1·H5).
 
 **Priority / 우선순위:** P1 다음 버전 권장 · P2 후속 호환성 · P3 장기 · Hold 근거 또는 재개 결정 대기.
 **Difficulty / 난이도:** 하·중·상·최상. 개발은 변경 범위와 회귀 위험, 실기는 장비와 재현 부담 기준이다.
@@ -24,8 +22,6 @@ not a new implementation. A failed check should open a separate reproducible bug
 
 | ID | 우선 | 난이도 | Work / 작업 | 완료 기준 |
 |---|---|---|---|---|
-| S1 | P1 | 중 | Save unavailable / 세이브 열기 실패 안내 | [ROM 로드](platform/common/gbmanager.cpp) 중 저장 불가 시 로그 외에 사용자가 알아볼 경고와 재시도 경로 제공. 저장이 필요 없는 ROM과 구분하고 기존 파일 보존 확인. |
-| S2 | P1 | 상 | Failed sync / 저장 실패 후 전환 보호 | [자동 저장 전환](platform/common/menu.cpp), [SGB 무선 참가](platform/ds/arm9/source/nifi.cpp), [ROM 해제](platform/common/gameboy.cpp)에서 동기화 반환값 점검. 실패 시 로컬 RAM을 교체·해제하지 않고 재시도 후 양쪽 저장·RTC 재확인. |
 | S3 | P2 | 중 | Legacy states / 구버전 상태 파일 | 실제 확보한 버전별 사본으로 열기·재저장·재부팅 확인. 합성 v1–8 시험과 분리해 미확보 버전 표시. 원본은 공개하지 않음. |
 | V1 | P2 | 상 | Video / 화면 회귀 | 스캔라인 도중 WX 변경, 배경·창·스프라이트 우선순위를 재현하는 장면과 기대 결과 추가. 기존 FF8A 배속 수정 유지 확인. |
 | PR1 | P2 | 중 | Printer / 인쇄 호환성 | [현행 BMP 시험](tests/gbprinter_test.cpp)에 다른 게임의 연속·독립 인쇄 경계 사례 추가. 복수 매수, 실제 여백·노출 효과는 별도 사양 확인 후 구현. |
@@ -37,20 +33,21 @@ not a new implementation. A failed check should open a separate reproducible bug
 | M2 | Hold | 미정 | Mapper 0x15–0x17 | 신뢰할 수 있는 레지스터 자료나 재현 기록 확보 전에는 미상 유지. 다른 매퍼에 임의 대응하지 않음. |
 | N1 | Hold | 최상 | Native 3DSX / 네이티브 3DSX | 성능·확대·LAN·브리지·배포 재개 조건은 [보류 목록](backup/3dsx/TODO.md)에서만 관리. 3DS의 DS 모드는 아래 실기 시험에 포함. |
 
-S1·S2는 코드 검토에서 찾은 위험 경로이며 실기 데이터 손실이 확인됐다는 뜻은 아니다.
+합성 시험은 실기 전원 차단이나 SD 카드 손상에 대한 보호를 보증하지 않는다. 반드시 저장 사본으로 시험한다.
 세부 범위: [SGB host](docs/features/sgb-host-coverage.md) · [Cartridges](docs/features/rare-cartridge-validation.md).
 
 ## Hardware verification only / 실기 검증만 남은 항목
 
 아래는 **현재 구현된 범위**의 시험이다. 결과가 나오기 전까지 결함으로 분류하지 않는다.
-H1–H3는 가능한 한 DS 모드와 DSi 모드에서 각각 기록한다. **Debug → Version Info → Target**에서 실제 실행 모드를 확인한다.
+**Debug → Version Info → Target**에서 실제 실행 모드와 Revision을 기록한다.
+H1–H3은 기종별 보완 확인이다. H1의 실패 시험은 별도 시험용 카드에서만 진행한다.
 
 | ID | 우선 | 난이도 | Check / 항목 | 합격 기준 |
 |---|---|---|---|---|
-| H1 | P1 | 중 | Save & RTC / 저장·시계 | 자동 저장 On/Off 각각 게임 내 저장 → 정상 종료 → 재실행. 상태 슬롯 교체·일시중단 후 복귀, RTC 경과 확인. 별도 시험용 카드에서 안전하게 재현 가능한 쓰기 실패에 한해 메뉴 유지·재시도 후 재읽기 확인. |
-| H2 | P1 | 하 | Printer / 테일즈 AN6J | 일반 저장 사본으로 GB Printer On, 링크 Off. 타이틀에서 시험한 캐릭터를 인쇄해 그림 128줄과 글자 16줄이 **160×144 BMP 한 장**에 보이고 재인쇄 시 기존 파일이 유지되는지 확인. 일본어판·한글판 각각 기록. |
-| H3 | P1 | 중 | Local Link / 한 기기 | 같은 ROM으로 두 인스턴스 시작 → Swap Focus → 교환 또는 대전 → 종료·재실행. 1P .sav와 2P .sa2가 섞이지 않고 진행 상황이 각각 유지되는지 확인. |
-| H4 | P2 | 상 | [NiFi / 두 기기](docs/features/wireless-link.md) | DS↔DS, DSi↔DSi, 3DS의 DS 모드↔DS 또는 DSi를 구분. 호스트·클라이언트 연결, 취소·재연결, 실제 교환, 장시간 동기화 및 통신 중단 후 메뉴 복귀 확인. |
+| H1 | P2 | 중 | Save & RTC / 저장·시계 | 자동 저장 On/Off 각각 게임 내 저장 → 정상 종료 → 재실행. 상태 슬롯 교체·일시중단 후 복귀, RTC 경과 확인. 별도 시험용 카드에서 안전하게 재현 가능한 쓰기 실패에 한해 메뉴 유지·재시도 후 재읽기 확인. |
+| H2 | P2 | 하 | Printer / 테일즈 AN6J | 일반 저장 사본으로 GB Printer On, 링크 Off. 타이틀에서 시험한 캐릭터를 인쇄해 그림 128줄과 글자 16줄이 **160×144 BMP 한 장**에 보이고 재인쇄 시 기존 파일이 유지되는지 확인. 농도 75·100·125%를 일본어판·한글판과 런처별로 기록. |
+| H3 | P2 | 중 | Local Link / 한 기기 | 같은 ROM으로 두 인스턴스 시작 → Swap Focus → 교환 또는 대전 → 종료·재실행. 1P .sav와 2P .sa2가 섞이지 않고 진행 상황이 각각 유지되는지 확인. |
+| H4 | P1 | 상 | [NiFi / 두 기기](docs/features/wireless-link.md) | DS↔DS, DSi↔DSi, 3DS의 DS 모드↔DS 또는 DSi를 구분. 호스트·클라이언트 연결, 취소·재연결, 실제 교환, 장시간 동기화 및 통신 중단 후 메뉴 복귀 확인. |
 | H5 | P2 | 중 | Display & audio / 화면·음향 | 같은 장면에서 확대·배속·메뉴 복귀·ROM 교체 후 잔상·가로선·소리 끊김 여부와 좌우 채널을 비교. |
 | H6 | P2 | 상 | Cartridge comparison / 원 카트리지 대조 | MBC7 EEPROM·기울기 방향, HuC1 ROM/RAM 뱅킹, HuC3 기본 RTC·저장을 실제 카트리지 동작과 비교. 미구현 IR·톤·정밀 타이밍은 M1로 분리. |
 | H7 | P2 | 중 | Peripherals / 주변기기 | DS·DS Lite에서 [Slot-2 럼블](docs/releases/v0.5.13.md) 감지와 강도, DSi 모드에서 Slot-2 비접근 확인. 카메라 지원 DSi에서 내·외부 전환 및 종료 후 재진입 확인. |

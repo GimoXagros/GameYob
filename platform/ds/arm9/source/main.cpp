@@ -170,13 +170,17 @@ int main(int argc, char* argv[])
         loadFileChooserState(&romChooserState);
         fs_cacheDirectoryAliases();
         fs_closeDirectory();
-        mgr_loadRom(autoloadRom);
-        updateScreens();
+        if (mgr_loadRom(autoloadRom))
+            updateScreens();
+        else
+            mgr_selectRom();
     }
     else if (argc >= 2) {
         char* filename = argv[1];
-        mgr_loadRom(filename);
-        updateScreens();
+        if (mgr_loadRom(filename))
+            updateScreens();
+        else
+            mgr_selectRom();
     }
     else {
         mgr_selectRom();

@@ -42,9 +42,7 @@ int main(int argc, char* argv[])
     printf("GameYob 3DS\n\n");
 
     const char* autoloadRom = getAutoloadRomPath();
-    if (autoloadRom && *autoloadRom)
-        mgr_loadRom(autoloadRom);
-    else
+    if (!autoloadRom || !*autoloadRom || !mgr_loadRom(autoloadRom))
         mgr_selectRom();
 
     for (;;) {

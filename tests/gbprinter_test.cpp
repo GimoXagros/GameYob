@@ -56,10 +56,7 @@ static void finishPrint(int frames = 120) {
     assert(sendPacket(0x0f) == 0x04);
 }
 
-static void checkAn6jStrips(const std::filesystem::path& dir) {
-    const std::string base = (dir / "strips").string();
-    printerSetTestBasename(base.c_str());
-    initGbPrinter();
+static void printAn6jStrips(u8 exposure = 0x3f) {
     for (int count : {8, 1}) {
         assert(sendPacket(1) == 0);
         assert(sendPacket(0x0f) == 0);
@@ -75,10 +72,18 @@ static void checkAn6jStrips(const std::filesystem::path& dir) {
         assert(sendPacket(0x0f) == 0x0c);
         assert(sendPacket(0x0f) == 0x0c);
         const u8 margin = count == 8 ? 0x10 : 0x13;
-        assert(sendPacket(2, {1, margin, 0, 0x3f}) == 0x08);
+        assert(sendPacket(2, {1, margin, 0, exposure}) == 0x08);
         finishPrint(count * 16);
     }
     assert(sendPacket(1) == 0 && sendPacket(0x0f) == 0);
+}
+
+static void checkAn6jStrips(const std::filesystem::path& dir) {
+    const std::string base = (dir / "strips").string();
+    printerTestRomTitle = "TOPNARIKIRIAN6J";
+    printerSetTestBasename(base.c_str());
+    initGbPrinter();
+    printAn6jStrips();
     const auto first = bytes(dir / "strips-0.bmp");
     assert(first[54] == 255 && first[58] == 170 && first[62] == 85 && first[66] == 0);
     assert(!std::filesystem::exists(dir / "strips-1.bmp"));
@@ -86,6 +91,50 @@ static void checkAn6jStrips(const std::filesystem::path& dir) {
     assert(le32(first, 2) == first.size() && le32(first, 34) == 80 * 144);
     assert(first[70] == 0x33 && first[70 + 80 * 128 - 1] == 0x33);
     assert(first[70 + 80 * 128] == 0 && first.back() == 0);
+
+    // 125% and 75% use the same zero palette as 100%, but different exposure bytes.
+    printAn6jStrips(0x7f);
+    const auto dark = bytes(dir / "strips-1.bmp");
+    assert(dark.size() == first.size() && dark[70] == 0x33 && dark.back() == 0);
+    assert(dark[54] == 255 && dark[58] == 149 && dark[62] == 42 && dark[66] == 0);
+    printAn6jStrips(0);
+    const auto light = bytes(dir / "strips-2.bmp");
+    assert(light.size() == first.size() && light[70] == 0x33 && light.back() == 0);
+    assert(light[54] == 255 && light[58] == 191 && light[62] == 127 && light[66] == 64);
+    assert(!std::filesystem::exists(dir / "strips-3.bmp"));
+
+    // Direct launch: the FAT fallback loses the directory, and cwd is the launcher.
+    namespace fs = std::filesystem;
+    const auto roms = dir / "ROMs" / "GB(C)";
+    const auto cwd = fs::current_path();
+    assert(fs::create_directories(roms));
+    fs::current_path(dir);
+    const std::string path = roms.generic_string() + "/게임.gbc";
+    printerSetTestBasename("11D94C20", path.c_str());
+    initGbPrinter();
+    printAn6jStrips();
+    initGbPrinter();
+    printAn6jStrips();
+    fs::current_path(cwd);
+    assert(!fs::exists(dir / "11D94C20-0.bmp"));
+    assert(bytes(roms / "11D94C20-0.bmp") == first);
+    assert(bytes(roms / "11D94C20-1.bmp") == first);
+    assert(!fs::exists(roms / "11D94C20-2.bmp"));
+    makeOutputPathStable("11D94C20", "fat:/ROMs/GB(C)/게임.gbc");
+    assert(std::string(outputBase) == "fat:/ROMs/GB(C)/11D94C20");
+    makeOutputPathStable("fat:/ROMs/game", "fat:/ROMs/game.gbc");
+    assert(std::string(outputBase) == "fat:/ROMs/game");
+    makeOutputPathStable("11D94C20", ("/" + std::string(MAX_FILENAME_LEN, 'a') + "/game.gbc").c_str());
+    assert(!outputBase[0]);
+
+    // Switching games must restore the explicit white map and normal page boundaries.
+    printerTestRomTitle = "OTHER";
+    printerSetTestBasename(base.c_str());
+    initGbPrinter();
+    printAn6jStrips(0x7f);
+    const auto blank = bytes(dir / "strips-3.bmp");
+    assert(blank.size() == 70 + 80 * 128 && blank[70] == 0 && blank[58] == 170);
+    assert(bytes(dir / "strips-4.bmp").size() == 70 + 80 * 16);
 }
 
 static void checkContinuation(const std::filesystem::path& dir) {

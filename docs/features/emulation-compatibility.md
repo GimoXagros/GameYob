@@ -35,6 +35,20 @@
 Cartridge images and commercial game data are never committed. Hashes may be
 recorded so a lawful local copy can be matched to the test result.
 
+## v0.5.16 checks
+
+- **Save & RTC (H1) / Local Link (H3):** the reporter confirmed normal use
+  on candidate `264104070e45-t`. Host tests exercise failed writes, retries,
+  state restoration and separate SRAM/RTC reads after restarting both players.
+  The device report does not cover forced I/O failures or two-device NiFi.
+- **GB Printer (H2):** candidate `571b51d0b445-t` produced four complete
+  160×144 BMPs beside the ROM. Their palettes match 100%, 125%, 75% and
+  100% in order. PC core tests covered every integer setting from 75% to
+  125% in Japanese and Korean AN6J, with one image and caption per file.
+  Density approximates ink levels, not the response of thermal paper.
+- These reports concern development builds, not a full device matrix or
+  a separate playthrough of the tagged binaries.
+
 ## v0.5.15 checks
 
 - Korean Pokémon Silver (AAXK): the reporter confirmed the Detect GBA startup
@@ -49,7 +63,7 @@ recorded so a lawful local copy can be matched to the test result.
 
 ## Still pending
 
-- DS/DSi SD-card checks for merged prints and save retries on the release build.
+- Mode-specific retests on the final ZIPs and controlled save failures on spare media.
 - Real legacy `.ys*` fixtures remain untested. Synthetic versions 1-8 and
   variable tails are preflighted before large-array mutation, but loading does
   not duplicate all emulator RAM and is not a fully transactional operation.

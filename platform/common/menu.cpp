@@ -123,8 +123,16 @@ static bool saveBeforeExit(bool pendingOnly = autoSavingEnabled) {
     return false;
 }
 
+// State files use the ROM name, not the .sav/.sa2 player suffix.
+static bool canUseStateSlot() {
+    if (gameboy == mgr_primaryGb())
+        return true;
+    printMenuMessage("Switch to P1 for states.");
+    return false;
+}
+
 void suspendFunc(int value) {
-    if (!saveBeforeExit())
+    if (!canUseStateSlot() || !saveBeforeExit())
         return;
     printMenuMessage("Saving state...");
     if (!gameboy->saveState(-1)) {
@@ -134,25 +142,19 @@ void suspendFunc(int value) {
     }
     printMessage[0] = '\0';
     closeMenu();
-    mgr_selectRom();
+    mgr_selectRom(true);
 }
 void exitFunc(int value) {
     if (!saveBeforeExit())
         return;
     printMessage[0] = '\0';
     closeMenu();
-    mgr_selectRom();
+    mgr_selectRom(true);
 }
 void exitNoSaveFunc(int value) {
     muteSND();
-    if (autoSavingEnabled) {
-        // Available during autosave only after a failed final sync.
-        gameboy->saveModified = gameboy->autosaveStarted = false;
-        if (gb2)
-            gb2->saveModified = gb2->autosaveStarted = false;
-    }
     closeMenu();
-    mgr_selectRom();
+    mgr_selectRom(true); // Explicit discard: do not run another sync on teardown.
 }
 void consoleOutputFunc(int value) {
     if (value == 0) {
@@ -267,6 +269,8 @@ void stateSelectFunc(int value) {
     }
 }
 void stateSaveFunc(int value) {
+    if (!canUseStateSlot())
+        return;
     printMenuMessage("Saving state...");
     muteSND();
     const bool saved = gameboy->saveState(stateNum);
@@ -279,6 +283,8 @@ void stateSaveFunc(int value) {
     stateSelectFunc(stateNum);
 }
 void stateLoadFunc(int value) {
+    if (!canUseStateSlot())
+        return;
     printMenuMessage("Loading state...");
     muteSND();
     if (gameboy->loadState(stateNum) == 0) {
@@ -288,6 +294,8 @@ void stateLoadFunc(int value) {
     }
 }
 void stateDeleteFunc(int value) {
+    if (!canUseStateSlot())
+        return;
     muteSND();
     gameboy->deleteState(stateNum);
     // Will grey out the other state options
@@ -580,11 +588,16 @@ void hyperSoundFunc(int value) {
 }
 
 void setAutoSaveFunc(int value) {
+    if (bool(value) == autoSavingEnabled)
+        return; // Also ends the selection rollback below without another write.
     muteSND();
-    if (autoSavingEnabled)
-        gameboy->gameboySyncAutosave();
-    else
-        gameboy->saveGame(); // Synchronizes save file with filesystem
+    if (gameboy->isRomLoaded() && !mgr_save(autoSavingEnabled)) {
+        setMenuOption("Autosaving", autoSavingEnabled);
+        printMenuMessage("Save failed. Setting unchanged.");
+        if (!mgr_isPaused())
+            unmuteSND();
+        return;
+    }
     autoSavingEnabled = value;
     if (gameboy->isRomLoaded() && gameboy->getLinkSaveDataSize() && !gbsMode && !autoSavingEnabled)
         enableMenuOption("Exit without saving");
@@ -596,11 +609,13 @@ void setAutoSaveFunc(int value) {
 
 void localLinkFunc(int value) {
 #ifdef NIFI
-    // Local and wireless links are mutually exclusive. A completed wireless
-    // session otherwise keeps routing input through NiFi and makes a
-    // subsequently selected local link appear unresponsive.
+    // Detach the wireless handler and input pointers before releasing player 2.
     nifiStop();
 #endif
+    if (gb2 && !mgr_stopGb2()) {
+        printMenuMessage("SRAM save failed. Retry link.");
+        return;
+    }
     // Save slot 2 is dedicated to the second local Game Boy. Loading it once
     // avoids replacing a freshly allocated SRAM buffer and losing its handle.
     if (!mgr_startGb2(2)) {

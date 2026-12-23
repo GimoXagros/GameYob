@@ -1,4 +1,5 @@
 #include <unistd.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdarg.h>
@@ -53,7 +54,9 @@ static FILE* openFatAlias(const char* filename, const char* params,
     if (!filename || !params || !openedPath || !openedPathCapacity)
         return NULL;
 
-    if (cachedFatAlias(filename, openedPath, openedPathCapacity)) {
+    // Writable saves must resolve against the current directory entry, not
+    // a chooser cache that may predate a failed open and retry.
+    if (!strchr(params, '+') && cachedFatAlias(filename, openedPath, openedPathCapacity)) {
         FILE* cached = fopen(openedPath, params);
         if (cached)
             return cached;
@@ -92,7 +95,7 @@ FileHandle* file_open(const char* filename, const char* params) {
     // directory entry through its ASCII 8.3 alias before reporting failure.
     // Binary save creation checked the exact path for absence; a cached
     // alias could instead truncate a different, pre-existing file.
-    if (!file && strcmp(params, "wb") != 0)
+    if (!file && strcmp(params, "wb") != 0 && params[0] != 'a')
         file = openFatAlias(filename, params, openedPath,
                             sizeof(openedPath));
 #endif
@@ -175,32 +178,28 @@ int file_getSize(FileHandle* h) {
     if (!h || !h->file)
         return 0;
     int pos = ftell(h->file);
-    fseek(h->file, 0, SEEK_END);
+    if (pos < 0 || fseek(h->file, 0, SEEK_END) != 0)
+        return -1;
     int ret = ftell(h->file);
-    fseek(h->file, pos, SEEK_SET);
-    return ret;
+    return fseek(h->file, pos, SEEK_SET) == 0 ? ret : -1;
 }
 void file_setSize(FileHandle* h, size_t neededSize) {
     if (!h || !h->file)
         return;
     const int currentSize = file_getSize(h);
-    if (currentSize < 0)
+    if (currentSize >= 0 && static_cast<size_t>(currentSize) >= neededSize)
         return;
-    const size_t fileSize = static_cast<size_t>(currentSize);
-    if (fileSize >= neededSize)
-        return;
-    fclose(h->file);
-    h->file = fopen(h->filename, "r+b");
-    if (h->file) {
-        if (neededSize > 0 &&
-                fseek(h->file, static_cast<long>(neededSize - 1),
-                      SEEK_SET) == 0)
-            fputc(0, h->file);
-        fclose(h->file);
+    if (currentSize >= 0 && neededSize <= INT_MAX && !h->writeFailed) {
+        file_seek(h, static_cast<int>(neededSize - 1), SEEK_SET);
+        file_putc(0, h);
+    } else {
+        h->writeFailed = true;
     }
-    // Reopen without a truncating mode such as "w+b". file_setSize() must
-    // preserve both the existing contents and the new length.
-    h->file = fopen(h->filename, "r+b");
+    // A FAT seek may already have extended the file even if the write failed.
+    // Leave the handle invalid on error so the caller's size check fails.
+    const bool written = file_flush(h);
+    const bool closed = fclose(h->file) == 0;
+    h->file = written && closed ? fopen(h->filename, "r+b") : NULL;
 }
 
 void file_printf(FileHandle* h, const char* s, ...) {

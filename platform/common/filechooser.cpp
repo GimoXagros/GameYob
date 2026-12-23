@@ -594,6 +594,33 @@ bool isFileChooserOn() {
     return fileChooserOn;
 }
 
+bool promptRetrySaveOpen() {
+#ifdef DS
+    // Use the chooser's screen routing even for scaled or single-screen autoload.
+    fileChooserOn = true;
+    setPrintConsole(menuConsole);
+    updateScreens(true);
+    clearConsole();
+    iprintfColored(CONSOLE_COLOR_LIGHT_YELLOW, "%s\n", tr("Cannot open save file."));
+    iprintfColored(CONSOLE_COLOR_WHITE, "%s", tr("A: Retry   B: Choose ROM"));
+    const int retry = mapMenuKey(MENU_KEY_A);
+    const int cancel = mapMenuKey(MENU_KEY_B);
+    forceReleaseKey(retry | cancel);
+    do {
+        system_checkPolls();
+        system_waitForVBlank();
+        inputUpdateVBlank();
+    } while (!keyJustPressed(retry | cancel));
+    const bool again = !keyJustPressed(cancel);
+    forceReleaseKey(retry | cancel);
+    clearConsole();
+    fileChooserOn = false;
+    return again;
+#else
+    return false;
+#endif
+}
+
 void setFileChooserMatchFile(const char* filename) {
     matchFile = filename;
 }

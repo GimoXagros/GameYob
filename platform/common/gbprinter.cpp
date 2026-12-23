@@ -35,9 +35,20 @@ static int printCounter, nextNumber;
 // INIT may occur between strips. Only the current ROM's recent open page
 // can be extended; the first strip is already a readable BMP on disk.
 static unsigned openRows, openHash, joinFrames;
-static bool an6jStrip, awaitingFooter;
+static bool an6jRom;
+static u8 an6jDensity, awaitingFooterDensity;
 static char outputBase[MAX_FILENAME_LEN];
-static void makeOutputPathStable() {
+static void makeOutputPathStable(const char* base, const char* romPath) {
+    outputBase[0] = '\0';
+    if (!base || !*base) return;
+    // The DS fallback hash drops the ROM directory; a launcher may have a different cwd.
+    const char* slash = romPath && !strpbrk(base, "/:") ? strrchr(romPath, '/') : nullptr;
+    const size_t prefix = slash ? slash - romPath + 1 : 0;
+    const size_t length = strlen(base);
+    if (prefix >= sizeof(outputBase) || length >= sizeof(outputBase) - prefix)
+        return;
+    if (prefix) memcpy(outputBase, romPath, prefix);
+    memcpy(outputBase + prefix, base, length + 1);
     // Sidecar basenames may be relative (notably a FAT 8.3 fallback). Pin
     // their directory when the ROM is selected, before a menu changes cwd.
     if (!outputBase[0] || outputBase[0] == '/' || strchr(outputBase, ':'))
@@ -56,7 +67,12 @@ static void makeOutputPathStable() {
 }
 #ifdef GBPRINTER_TEST
 static const char* printerTestBasename;
-void printerSetTestBasename(const char* name) { printerTestBasename = name; }
+static const char* printerTestRomPath;
+static const char* printerTestRomTitle = "";
+void printerSetTestBasename(const char* name, const char* romPath = nullptr) {
+    printerTestBasename = name;
+    printerTestRomPath = romPath;
+}
 static int printerTestFailure; // 1: short write, 2: flush, 3: rename
 #endif
 static size_t checkedWrite(const void* data, size_t size, FILE* f) {
@@ -96,20 +112,18 @@ void initGbPrinter() {
     clearImage();
     nextNumber = 0;
     openRows = joinFrames = 0;
+    an6jDensity = awaitingFooterDensity = 0;
     palette = 0xe4;
-    outputBase[0] = '\0';
 #ifdef GBPRINTER_TEST
-    if (printerTestBasename)
-        snprintf(outputBase, sizeof(outputBase), "%s", printerTestBasename);
+    const char* title = printerTestRomTitle;
+    makeOutputPathStable(printerTestBasename, printerTestRomPath);
 #else
-    if (gameboy && gameboy->getRomFile()) {
-        const char* base = gameboy->getRomFile()->getStorageBasename();
-        if (base && snprintf(outputBase, sizeof(outputBase), "%s", base) >=
-                static_cast<int>(sizeof(outputBase)))
-            outputBase[0] = '\0';
-    }
+    RomFile* rom = gameboy ? gameboy->getRomFile() : nullptr;
+    const char* title = rom ? rom->getRomTitle() : nullptr;
+    makeOutputPathStable(rom ? rom->getStorageBasename() : nullptr,
+                         rom ? rom->getFilename() : nullptr);
 #endif
-    makeOutputPathStable();
+    an6jRom = title && !strcmp(title, "TOPNARIKIRIAN6J");
 }
 static bool decodeData(u8* result, unsigned capacity, unsigned* resultSize) {
     unsigned out = 0;
@@ -192,8 +206,12 @@ static void executePacket() {
             return;
         }
         margins = packet[1];
-        // AN6J sends an all-white map at exposure 0x3f for real image data.
-        an6jStrip = !packet[2] && packet[3] == 0x3f;
+        // AN6J sends a zero map at every density. Only its two known strips
+        // use this workaround; preserve explicit white maps in other games.
+        const bool an6jStrip = an6jRom && !packet[2] && packet[3] <= 127 &&
+            ((margins == 0x10 && imageSize == 5120) ||
+             (margins == 0x13 && imageSize == 640));
+        an6jDensity = an6jStrip ? 75 + (packet[3] * 50 + 63) / 127 : 0;
         palette = an6jStrip ? 0xe4 : packet[2];
         status &= ~(PACKET_ERROR | OTHER_ERROR);
         printCounter = 1; // Never perform filesystem I/O in serial completion.
@@ -297,7 +315,7 @@ static bool saveImage() {
     }
     // AN6J repeats the top margin on the footer after a 128-line print.
     const bool join = joinFrames && (!(margins & 0xf0) ||
-        (awaitingFooter && an6jStrip && margins == 0x13 && imageSize == 640));
+        (awaitingFooterDensity && awaitingFooterDensity == an6jDensity && margins == 0x13));
     char destination[MAX_FILENAME_LEN + 32] = {0};
     char temporary[MAX_FILENAME_LEN + 40];
     for (; join || nextNumber < 100000; ++nextNumber) {
@@ -352,7 +370,9 @@ static bool saveImage() {
     put32(header + 38, 2834); put32(header + 42, 2834);
     put32(header + 46, 4);
     for (unsigned i = 0; i < 4; ++i) {
-        const u8 shade = static_cast<u8>(255 - 85 * i);
+        // Approximate AN6J's 75–125% ink setting in the BMP color table.
+        const unsigned ink = (85 * i * (an6jDensity ? an6jDensity : 100) + 50) / 100;
+        const u8 shade = ink >= 255 ? 0 : static_cast<u8>(255 - ink);
         header[54 + i * 4] = header[55 + i * 4] = header[56 + i * 4] = shade;
     }
     bool ok = checkedWrite(header, sizeof(header), f) == sizeof(header);
@@ -407,7 +427,7 @@ static bool saveImage() {
     if (!join) ++nextNumber;
     openRows = totalHeight;
     openHash = hash;
-    awaitingFooter = !join && an6jStrip && margins == 0x10 && imageSize == 5120;
+    awaitingFooterDensity = !join && margins == 0x10 ? an6jDensity : 0;
     // Stop joining after ten seconds of guest time outside the busy interval.
     joinFrames = (margins & 0x0f) ? 0 : 600;
     printLog("Printer image saved: %s\n", destination);

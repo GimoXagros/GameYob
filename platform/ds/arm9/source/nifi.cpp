@@ -12,6 +12,7 @@
 #include "menu.h"
 #include "soundengine.h"
 #include "nifi_protocol.h"
+#include "localization.h"
 
 void nifiLinkTypeMenu();
 void nifiHostMenu();
@@ -78,6 +79,7 @@ bool isHost = false;
 int nifiFrameCounter;
 int nifiLinkType;
 volatile bool receivedSram;
+static volatile bool acceptingSram;
 
 u8* nifiInputDest;      // Where input for this DS goes
 u8* nifiOtherInputDest; // Where input from other DS goes
@@ -148,12 +150,21 @@ void nifiSendInputFrame(u32 frame) {
 }
 
 u32 nifiGetLocalRomId() {
-    if (!localRomId && gameboy && gameboy->getRomFile()) {
-        localRomId = gameboy->getRomFile()->getContentId();
+    if (localRomId)
+        return localRomId;
+    Gameboy* primary = mgr_primaryGb();
+    if (primary && primary->getRomFile()) {
+        localRomId = primary->getRomFile()->getContentId();
         if (!localRomId)
             localRomId = 1;
     }
     return localRomId;
+}
+
+static size_t encodeLocalIdentity(u8* buffer, size_t capacity) {
+    RomFile* rom = mgr_primaryGb()->getRomFile();
+    return nifi::encodeIdentity(buffer, capacity, nifiLinkType, nifiGetLocalRomId(),
+            rom->getFilename(), rom->getRomTitle());
 }
 
 static int nifiSendSinglePacket(u8 command, const u8* data, u32 dataLen,
@@ -430,8 +441,17 @@ void packetHandler(int packetID, int readlength)
         acknowledgedSequence = view.header.ackSequence;
         return;
     }
+    // Only the startup snapshot uses fragments. Withhold early ACKs so
+    // the sender retries once the destination is ready, then ACK replays
+    // without importing them again.
+    const bool snapshot = view.header.command == NIFI_CMD_TRANSFER_SRAM ||
+        view.header.command == NIFI_CMD_FRAGMENT;
+    if (snapshot && !acceptingSram && !receivedSram)
+        return;
     if (view.header.flags & nifi::FLAG_ACK_REQUIRED)
         nifiSendAcknowledge(view.header.sequence);
+    if (snapshot && receivedSram)
+        return;
 
     u8* data = (u8*)view.payload;
     if (view.header.command == NIFI_CMD_HOST) {
@@ -457,6 +477,7 @@ void packetHandler(int packetID, int readlength)
 
 
 void nifiStop() {
+    acceptingSram = false;
     // The raw packet callback can consume fragmentBuffer. Detach WiFi first
     // and preserve disableNifi's existing bounded deinit wait before freeing it.
     disableNifi();
@@ -465,6 +486,7 @@ void nifiStop() {
         fragmentBuffer = NULL;
     }
     fragmentSequence.reset();
+    receivedSram = false;
     isClient = false;
     isHost = false;
     status = 0;
@@ -526,7 +548,6 @@ void disableNifi() {
 
 void nifiInterLinkMenu() {
     int selection = 0;
-    receivedSram = false;
 
     for (;;) {
         swiWaitForVBlank();
@@ -613,14 +634,15 @@ static bool nifiSendSram() {
 
 int nifiReceiveSram() {
     nifiConsecutiveWaitingFrames = 0;
+    acceptingSram = true;
     while (!receivedSram) {
         swiWaitForVBlank();
         nifiConsecutiveWaitingFrames++;
-        if (nifiConsecutiveWaitingFrames >= 60*5) {
-            return 1;
-        }
+        if (nifiConsecutiveWaitingFrames >= 60*5)
+            break;
     }
-    return 0;
+    acceptingSram = false;
+    return receivedSram ? 0 : 1;
 }
 
 int loadOtherRom() {
@@ -643,16 +665,17 @@ int loadOtherRom() {
     }
 
     RomFile* previousRom = gb2->getRomFile();
-    gb2->unloadRom();
+    if (!gb2->unloadRom()) {
+        delete linkedRom;
+        return 1;
+    }
     if (previousRom && previousRom != gameboy->getRomFile())
         delete previousRom;
     gb2->setRomFile(linkedRom);
 
     // Size and map SRAM before initMMU stores its bank pointers.
-    if (gb2->loadSave(-1) != 0) {
-        mgr_stopGb2();
+    if (gb2->loadSave(-1) != 0)
         return 1;
-    }
     gb2->init();
 
     return 0;
@@ -672,7 +695,7 @@ int nifiStartLink() {
             return 1;
         if (loadOtherRom() != 0) {
             printf("Error loading \"%s\".\n", linkedFilename);
-            mgr_stopGb2();
+            // finishLinkAttempt detaches the radio before releasing player 2.
             return 1;
         }
     }
@@ -740,6 +763,19 @@ int nifiStartLink() {
     return 0;
 }
 
+static bool prepareLink() {
+    if (nifiLinkType == LINK_SGB && linkedRomId != nifiGetLocalRomId()) {
+        printf("%s\n", tr("SGB requires the same ROM."));
+        return false;
+    }
+    // Only an SGB client also replaces slot 1. Let the manager resolve
+    // slot ownership after Swap Focus before either local player changes.
+    if (mgr_stopGb2(isClient && nifiLinkType == LINK_SGB))
+        return true;
+    printf("%s\n", tr("SRAM save failed. Retry link."));
+    return false;
+}
+
 static void finishLinkAttempt(bool willConnect) {
     if (!willConnect) {
         nifiStop();
@@ -754,6 +790,8 @@ static void finishLinkAttempt(bool willConnect) {
 }
 
 void nifiHostMenu() {
+    if (nifiInitialized)
+        nifiStop();
     enableNifi();
     clearConsole();
 
@@ -789,11 +827,8 @@ void nifiHostMenu() {
         if (keyJustPressed(KEY_B))
             break;
 
-        const char* filename = gameboy->getRomFile()->getFilename();
         u8 buffer[MAX_FILENAME_LEN + 64];
-        size_t bufferSize = nifi::encodeIdentity(buffer, sizeof(buffer),
-                nifiLinkType, nifiGetLocalRomId(), filename,
-                gameboy->getRomFile()->getRomTitle());
+        size_t bufferSize = encodeLocalIdentity(buffer, sizeof(buffer));
         if (bufferSize)
             nifiSendPacket(NIFI_CMD_HOST, buffer, bufferSize, false);
     }
@@ -801,7 +836,7 @@ void nifiHostMenu() {
     if (foundClient) {
         printf("Found client.\n");
         status = HOST_CONNECTED;
-        willConnect = true;
+        willConnect = prepareLink();
     }
     else {
         isHost = false;
@@ -816,6 +851,8 @@ void nifiHostMenu() {
 }
 
 void nifiClientMenu() {
+    if (nifiInitialized)
+        nifiStop();
     enableNifi();
     consoleClear();
 
@@ -850,6 +887,7 @@ void nifiClientMenu() {
 
     bool willConnect = false;
     if (foundHost) {
+        status = CLIENT_CONNECTING;
         printf("Found host.\n\n");
         printf("Host ROM: \"%s\"\n", linkedRomTitle);
         printf("Filename: \"%s\"\n", linkedFilename);
@@ -865,15 +903,10 @@ void nifiClientMenu() {
             inputUpdateVBlank();
 
             if (keyJustPressed(KEY_A)) {
-                // SGB replaces the primary SRAM. Commit local writes before
-                // the handshake allows the host to send its snapshot.
-                if (nifiLinkType == LINK_SGB)
-                    gameboy->gameboySyncAutosave();
-                const char* filename = gameboy->getRomFile()->getFilename();
+                if (!prepareLink())
+                    break;
                 u8 buffer[MAX_FILENAME_LEN + 64];
-                size_t bufferSize = nifi::encodeIdentity(buffer, sizeof(buffer),
-                        nifiLinkType, nifiGetLocalRomId(), filename,
-                        gameboy->getRomFile()->getRomTitle());
+                size_t bufferSize = encodeLocalIdentity(buffer, sizeof(buffer));
                 if (!bufferSize ||
                         nifiSendPacket(NIFI_CMD_CLIENT, buffer, bufferSize, true)) {
                     printf("Connection handshake failed.\n");

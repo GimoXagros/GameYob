@@ -144,7 +144,8 @@ class Gameboy {
         void setDoubleSpeed(int val);
 
         void setRomFile(RomFile* r);
-        void unloadRom();
+        bool unloadRom();
+        void releaseCartridge();
         void printRomInfo();
         bool isRomLoaded();
 

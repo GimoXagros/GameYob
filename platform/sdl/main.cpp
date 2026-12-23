@@ -46,7 +46,8 @@ int main(int argc, char* argv[])
 
     if (argc >= 2) {
         char* filename = argv[1];
-        mgr_loadRom(filename);
+        if (!mgr_loadRom(filename))
+            return 1;
     }
     else {
         printf("Give me a gameboy rom pls\n");

@@ -26,6 +26,8 @@ static bool shortBiosRead = false;
 static bool failBiosSeek = false;
 static bool failSaveRead = false;
 static bool failSaveOpen = false;
+static bool retrySaveOpen = false;
+static int savePrompts = 0;
 static bool failClockRead = false;
 static bool failStateOpen = false;
 static bool failStateWrite = false;
@@ -130,6 +132,13 @@ void disableMenuOption(const char*) {}
 void enableMenuOption(const char*) {}
 void loadFileChooserState(FileChooserState*) {}
 void saveFileChooserState(FileChooserState*) {}
+bool promptRetrySaveOpen() {
+    ++savePrompts;
+    if (!retrySaveOpen) return false;
+    retrySaveOpen = false;
+    failSaveOpen = false;
+    return true;
+}
 char* startFileChooser(const char*[], int, bool, bool) {
     if (!chooserPath) return NULL;
     char* path = static_cast<char*>(malloc(strlen(chooserPath) + 1));
@@ -146,7 +155,12 @@ bool mgr_isExternalClockGb(Gameboy*) { return false; }
 bool mgr_isInternalClockGb(Gameboy*) { return false; }
 #endif
 void nifiStop() { ++nifiStops; stoppedForTeardown = true; }
-bool file_exists(const char*) { return false; }
+bool file_exists(const char* path) {
+    FILE* file = fopen(path, "rb");
+    if (!file) return false;
+    fclose(file);
+    return true;
+}
 void fs_deleteFile(const char*) {}
 static bool failFlush = false;
 static bool failClose = false;
@@ -158,7 +172,10 @@ bool file_flush(FileHandle* handle) {
     return ok;
 }
 void file_putc(char value, FileHandle* handle) { fputc(value, handle->file); }
-void file_setSize(FileHandle*, size_t) {}
+void file_setSize(FileHandle* handle, size_t bytes) {
+    assert(fseek(handle->file, bytes - 1, SEEK_SET) == 0);
+    assert(fputc(0, handle->file) != EOF);
+}
 void file_write(const void* source, int size, int count, FileHandle* handle) {
     if (failStateWrite && count == 0x200) {
         // Keep the partial file but make subsequent writes fail.
@@ -187,7 +204,8 @@ FileHandle* file_open(const char* path, const char* mode) {
     if (!file) return NULL;
     FileHandle* handle = new FileHandle{};
     handle->file = file;
-    handle->filename = const_cast<char*>(path);
+    handle->filename = strdup(path);
+    assert(handle->filename);
     ++liveFiles;
     return handle;
 }
@@ -197,6 +215,7 @@ bool file_close(FileHandle* handle) {
     const bool ok = fclose(handle->file) == 0 && !failClose;
     if (loseTemporary)
         assert(remove(handle->filename) == 0);
+    free(handle->filename);
     delete handle;
     --liveFiles;
     return ok;
@@ -405,11 +424,11 @@ int main(int argc, char** argv) {
     }
     failBiosSeek = false;
     snprintf(biosPath, sizeof(biosPath), "%s", biosPathArg);
+    const std::string largeSave =
+        std::string(RomFile(largePath.c_str()).getStorageBasename()) + ".sav";
     failSaveRead = true;
     mgr_loadRom(largePath.c_str());
-    if (!gameboy->externRam) return 18;
-    const std::string largeSave =
-        std::string(gameboy->getRomFile()->getStorageBasename()) + ".sav";
+    if (gameboy->isRomLoaded() || gameboy->externRam) return 18;
     if (liveFiles != 0 || firstByte(largeSave.c_str()) != 0x5a) return 20;
     gameboy->saveGame();
     if (firstByte(largeSave.c_str()) != 0x5a) return 21;
@@ -433,14 +452,15 @@ int main(int argc, char** argv) {
     }
     mgr_loadRom(rtcPath.c_str());
     if (!gameboy->externRam) return 22;
+    const std::string rtcSave =
+        std::string(gameboy->getRomFile()->getStorageBasename()) + ".sav";
     gameboy->externRam[0] = 0x6b;
     gameboy->gbClock.mbc3.s = 17;
     gameboy->saveGame();
     mgr_unloadRom();
     failClockRead = true;
     mgr_loadRom(rtcPath.c_str());
-    const std::string rtcSave =
-        std::string(gameboy->getRomFile()->getStorageBasename()) + ".sav";
+    if (gameboy->isRomLoaded() || gameboy->externRam) return 60;
     if (liveFiles != 0 || firstByte(rtcSave.c_str()) != 0x6b) return 23;
     gameboy->saveGame();
     mgr_unloadRom();
@@ -549,13 +569,34 @@ int main(int argc, char** argv) {
     mgr_unloadRom();
     failSaveOpen = true;
     mgr_loadRom(largePath.c_str());
-    failSaveOpen = false;
+    if (gameboy->isRomLoaded() || gameboy->externRam || liveFiles) return 61;
+    mgr_loadRom(romPath);
+    if (!gameboy->isRomLoaded() || gameboy->externRam || savePrompts != 3) return 62;
+    mgr_unloadRom();
+    retrySaveOpen = true;
+    mgr_loadRom(largePath.c_str());
+    if (savePrompts != 4 || !gameboy->externRam || gameboy->externRam[0] != 0x5a)
+        return 63;
+    mgr_unloadRom();
     if (firstByte(largeSave.c_str()) != 0x5a) return 49;
     if (!mgr_save(false) || !mgr_save(true)) return 59;
     mgr_unloadRom();
     mgr_loadRom(gbsPath.c_str());
-    if (!gbsMode || gameboy->biosOn || gameboy->gbRegs.pc.w != 0x100)
+    if (savePrompts != 4 || !gbsMode || gameboy->biosOn || gameboy->gbRegs.pc.w != 0x100)
         return 13;
+    mgr_unloadRom();
+    // Do not extend a legacy SRAM-only save with an RTC until SRAM reads cleanly.
+    writeFixture(rtcSave.c_str(), 0x2000, false);
+    failSaveRead = true;
+    mgr_loadRom(rtcPath.c_str());
+    failSaveRead = false;
+    FileHandle* legacy = file_open(rtcSave.c_str(), "rb");
+    if (!legacy || file_getSize(legacy) != 0x2000 || gameboy->isRomLoaded())
+        return 64;
+    file_close(legacy);
+    mgr_loadRom(rtcPath.c_str());
+    if (!gameboy->externRam || gameboy->externRam[1] != 1 || savePrompts != 5)
+        return 65;
     mgr_unloadRom();
     mgr_exit();
     if (liveFiles != 0) return 51;

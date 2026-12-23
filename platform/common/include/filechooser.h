@@ -9,6 +9,7 @@ struct FileChooserState {
 char* startFileChooser(const char* extensions[], int numExtensions,
                        bool romExtensions, bool canQuit=false);
 bool isFileChooserOn();
+bool promptRetrySaveOpen();
 void setFileChooserMatchFile(const char* filename); // Auto-select this file in the directory
 
 void saveFileChooserState(FileChooserState* state);

@@ -89,6 +89,13 @@
     <string key="State path too long.">State path too long.</string>
     <string key="Check .yt* and .yb* files.">Check .yt* and .yb* files.</string>
     <string key="SRAM save failed. Retry exit.">SRAM save failed. Retry exit.</string>
+    <string key="SRAM save failed. Retry save.">SRAM save failed. Retry save.</string>
+    <string key="Switch to P1 for states.">Switch to P1 for states.</string>
+    <string key="Cannot open save file.">Cannot open save file.</string>
+    <string key="A: Retry   B: Choose ROM">A: Retry   B: Choose ROM</string>
+    <string key="Save failed. Setting unchanged.">Save failed. Setting unchanged.</string>
+    <string key="SRAM save failed. Retry link.">SRAM save failed. Retry link.</string>
+    <string key="SGB requires the same ROM.">SGB requires the same ROM.</string>
     <string key="State is incompatible.">State is incompatible.</string>
     <string key="Language loaded.">Language loaded.</string>
     <string key="Invalid language file.">Invalid language file.</string>

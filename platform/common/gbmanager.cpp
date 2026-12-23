@@ -25,6 +25,8 @@ Gameboy* gbUno = NULL;
 Gameboy* gbDuo = NULL;
 
 Gameboy* hostGb = NULL;
+// Swap Focus changes the input target, not the ownership of .sav and .sa2.
+static bool focusSwapped;
 
 int mgr_frameCounter;
 
@@ -39,6 +41,7 @@ time_t lastRawTime;
 bool emulationPaused;
 
 void mgr_init() {
+    focusSwapped = false;
     if (gameboy != NULL)
         delete gameboy;
     if (gb2 != NULL)
@@ -130,8 +133,14 @@ void mgr_runFrame() {
     mgr_frameCounter++;
 }
 
+Gameboy* mgr_primaryGb() {
+    return focusSwapped ? gb2 : gameboy;
+}
+
 bool mgr_startGb2(int saveId) {
     if (!gameboy || !gameboy->getRomFile())
+        return false;
+    if (gb2 && !mgr_stopGb2())
         return false;
     if (gb2 == NULL) {
         gb2 = new (std::nothrow) Gameboy();
@@ -139,15 +148,6 @@ bool mgr_startGb2(int saveId) {
             return false;
     }
 
-    // A previous wireless or local-link session may have left the secondary
-    // instance attached to another ROM/save file. Detach it before reusing the
-    // object so the new local session cannot inherit stale link state.
-    RomFile* oldRomFile = gb2->getRomFile();
-    if (oldRomFile != NULL) {
-        gb2->unloadRom();
-        if (oldRomFile != gameboy->getRomFile())
-            delete oldRomFile;
-    }
     gb2->setRomFile(gameboy->getRomFile());
     if (gb2->loadSave(saveId) != 0) {
         mgr_stopGb2();
@@ -164,13 +164,25 @@ bool mgr_startGb2(int saveId) {
     return true;
 }
 
-void mgr_stopGb2() {
+bool mgr_stopGb2(bool saveMain) {
+    if (saveMain && mgr_primaryGb() && mgr_primaryGb()->borderProbeActive)
+        return false;
     if (!gb2)
-        return;
+        return !saveMain || mgr_save(autoSavingEnabled);
+
+    Gameboy* second = focusSwapped ? gameboy : gb2;
+    second->endBorderProbe();
+    if (saveMain) {
+        if (!mgr_save(autoSavingEnabled))
+            return false;
+    } else if (autoSavingEnabled ? !second->gameboySyncAutosave() : second->saveGame() != 0)
+        return false;
+    if (focusSwapped)
+        mgr_swapFocus();
 
     RomFile* focusedRom = gameboy ? gameboy->getRomFile() : NULL;
     RomFile* secondaryRom = gb2->getRomFile();
-    gb2->unloadRom();
+    gb2->releaseCartridge();
     if (secondaryRom && secondaryRom != focusedRom)
         delete secondaryRom;
     delete gb2;
@@ -181,10 +193,12 @@ void mgr_stopGb2() {
     gbUno = gameboy;
     gbDuo = NULL;
     hostGb = gameboy;
+    return true;
 }
 
 void mgr_swapFocus() {
     if (gb2) {
+        focusSwapped = !focusSwapped;
         Gameboy* tmp = gameboy;
         gameboy = gb2;
         gb2 = tmp;
@@ -226,8 +240,9 @@ bool mgr_isPaused() {
     return emulationPaused;
 }
 
-void mgr_loadRom(const char* filename) {
-    mgr_unloadRom();
+bool mgr_loadRom(const char* filename) {
+    if (!mgr_unloadRom())
+        return false;
 
     // A previous SGB probe may have been interrupted by choosing another ROM.
     // Never let that transient boot state leak into the next cartridge.
@@ -248,8 +263,13 @@ void mgr_loadRom(const char* filename) {
     // in the current GameYob/ROM directory.
     romFile->loadBios(biosPath[0] ? biosPath : "gbc_bios.bin");
 
-    if (gameboy->loadSave(1) != 0)
-        printLog("Unable to open the ROM save file; continuing without persistence.\n");
+    while (gameboy->loadSave(1) != 0) {
+        printLog("Unable to open the ROM save file.\n");
+        if (!promptRetrySaveOpen()) {
+            mgr_unloadRom();
+            return false;
+        }
+    }
 
     hostGb = gameboy;
 
@@ -312,9 +332,15 @@ void mgr_loadRom(const char* filename) {
         enableMenuOption("GBC Bios");
     else
         disableMenuOption("GBC Bios");
+    return true;
 }
 
-void mgr_unloadRom() {
+bool mgr_unloadRom(bool saveHandled) {
+    // Commit both players before detaching either one or stopping the radio.
+    if (gameboy) gameboy->endBorderProbe();
+    if (gb2) gb2->endBorderProbe();
+    if (!saveHandled && !mgr_save(autoSavingEnabled))
+        return false;
 #ifdef NIFI
     // Unregister wireless callbacks before either Gameboy or RomFile can be
     // destroyed, including chooser and application-exit transitions.
@@ -327,13 +353,13 @@ void mgr_unloadRom() {
     RomFile* mainRom = gameboy ? gameboy->getRomFile() : NULL;
     if (gb2) {
         RomFile* secondaryRom = gb2->getRomFile();
-        gb2->unloadRom();
+        gb2->releaseCartridge();
         if (secondaryRom != NULL && secondaryRom != mainRom)
             delete secondaryRom;
         delete gb2;
     }
     if (gameboy && mainRom != NULL) {
-        gameboy->unloadRom();
+        gameboy->releaseCartridge();
         delete mainRom;
     }
 
@@ -342,24 +368,27 @@ void mgr_unloadRom() {
     gbUno = gameboy;
     gb2 = NULL;
     gbDuo = NULL;
+    hostGb = gameboy;
+    focusSwapped = false;
+    return true;
 }
 
-void mgr_selectRom() {
-    mgr_unloadRom();
+void mgr_selectRom(bool saveHandled) {
+    if (!mgr_unloadRom(saveHandled))
+        return;
 
-    loadFileChooserState(&romChooserState);
-    const char* extraExtensions[] = {"gbs"};
-    char* filename = startFileChooser(extraExtensions, 1, true);
-    saveFileChooserState(&romChooserState);
-
-    if (filename == NULL) {
-        fatalerr("Filechooser error");
+    for (;;) {
+        loadFileChooserState(&romChooserState);
+        const char* extraExtensions[] = {"gbs"};
+        char* filename = startFileChooser(extraExtensions, 1, true);
+        saveFileChooserState(&romChooserState);
+        if (!filename)
+            fatalerr("Filechooser error");
+        // Preserve the exact FAT d_name and chooser working directory on retry.
+        const bool loaded = mgr_loadRom(filename);
+        free(filename);
+        if (loaded) break;
     }
-
-    // Keep the v0.5.4 cartridge launch path: the chooser leaves its selected
-    // directory active and the exact d_name is opened relative to that cwd.
-    mgr_loadRom(filename);
-    free(filename);
 
     updateScreens();
     if (!mgr_isPaused())
@@ -401,12 +430,15 @@ void mgr_updateVBlank() {
         sharedData->hyperSound = (fastForwardKey || fastForwardMode) ?
             false : hyperSound;
 #endif
-        if (keyJustPressed(mapFuncKey(FUNC_KEY_MENU) | mapFuncKey(FUNC_KEY_MENU_PAUSE)
+        const bool openMenu = keyJustPressed(mapFuncKey(FUNC_KEY_MENU) | mapFuncKey(FUNC_KEY_MENU_PAUSE)
 #if defined(_3DS)
                     | KEY_TOUCH
 #endif
-                    )) {
-            if (singleScreenMode || keyJustPressed(mapFuncKey(FUNC_KEY_MENU_PAUSE)))
+                    );
+        const bool saveFailed = !openMenu && !probingForBorder && !autoSavingEnabled &&
+            keyJustPressed(mapFuncKey(FUNC_KEY_SAVE)) && gameboy->saveGame() != 0;
+        if (openMenu || saveFailed) {
+            if (saveFailed || singleScreenMode || keyJustPressed(mapFuncKey(FUNC_KEY_MENU_PAUSE)))
                 mgr_pause();
             forceReleaseKey(0xffffffff);
             fastForwardKey = false;
@@ -415,6 +447,8 @@ void mgr_updateVBlank() {
             sharedData->hyperSound = hyperSound;
 #endif
             displayMenu();
+            if (saveFailed)
+                printMenuMessage("SRAM save failed. Retry save.");
             return;
         }
         if (probingForBorder)
@@ -463,12 +497,6 @@ void mgr_updateVBlank() {
 #ifndef NIFI
         gameboy->controllers[0] = buttonsPressed;
 #endif
-
-        if (keyJustPressed(mapFuncKey(FUNC_KEY_SAVE))) {
-            if (!autoSavingEnabled) {
-                gameboy->saveGame();
-            }
-        }
 
         // Native 3DS scaling is intentionally deferred beyond v0.5.5-ko.
         // Keep the shortcut on the DS/DSi renderer where it is validated.
@@ -545,8 +573,9 @@ void mgr_updateVBlank() {
 #endif
 }
 
-void mgr_exit() {
-    mgr_unloadRom();
+void mgr_exit(bool saveHandled) {
+    if (!mgr_unloadRom(saveHandled))
+        return;
     if (gameboy)
         delete gameboy;
     if (gb2)

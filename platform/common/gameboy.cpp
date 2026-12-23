@@ -72,7 +72,11 @@ Gameboy::Gameboy() : hram(highram+0xe00), ioRam(highram+0xf00) {
 }
 
 Gameboy::~Gameboy() {
-    unloadRom();
+    if (!unloadRom()) {
+        // Destructors cannot offer a retry. Interactive callers preflight first.
+        printLog("Save failed during final cartridge destruction.\n");
+        releaseCartridge();
+    }
 
     delete cheatEngine;
     delete soundEngine;
@@ -286,7 +290,8 @@ void Gameboy::init()
 
     initGbPrinter();
 
-    if (!gbsMode && !probingForBorder && !nifiIsLinked() && checkStateExists(-1)) {
+    if (this == mgr_primaryGb() && !gbsMode && !probingForBorder &&
+            !nifiIsLinked() && checkStateExists(-1)) {
         loadState(-1);
     }
 
@@ -833,9 +838,15 @@ void Gameboy::setRomFile(RomFile* r) {
     */
 }
 
-void Gameboy::unloadRom() {
+bool Gameboy::unloadRom() {
     endBorderProbe();
-    gameboySyncAutosave();
+    if (!gameboySyncAutosave())
+        return false;
+    releaseCartridge();
+    return true;
+}
+
+void Gameboy::releaseCartridge() {
     cheatEngine->unloadCheats();
     if (saveFile != NULL)
         file_close(saveFile);
@@ -889,27 +900,12 @@ int Gameboy::loadSave(int saveId)
         saveFile = NULL;
     }
 
-    char legacySavename[MAX_FILENAME_LEN];
-    if (saveId == 1) {
-        snprintf(legacySavename, sizeof(legacySavename), "%s.sav",
-                 romFile->getBasename());
-        snprintf(savename, sizeof(savename), "%s.sav",
-                 romFile->getStorageBasename());
-    }
-    else {
-        snprintf(legacySavename, sizeof(legacySavename), "%s.sa%d",
-                 romFile->getBasename(), saveId);
-        snprintf(savename, sizeof(savename), "%s.sa%d",
-                 romFile->getStorageBasename(), saveId);
-    }
-
     if (externRam != NULL)
         free(externRam);
     externRam = NULL;
 
     const int ramSize = getNumSramBanks()*0x2000;
-    const bool hasClock = romFile->getMBC() == MBC3 ||
-        romFile->getMBC() == HUC3;
+    const bool hasClock = getLinkSaveDataSize() > (size_t)ramSize;
     if (ramSize == 0 && !hasClock)
         return 0;
 
@@ -928,84 +924,80 @@ int Gameboy::loadSave(int saveId)
         return 0;
     }
 
-    // Now load the data.
+    char suffix[16] = ".sav";
+    if (saveId != 1)
+        snprintf(suffix, sizeof(suffix), ".sa%d", saveId);
+    char legacySavename[MAX_FILENAME_LEN];
+    const int legacyLength = snprintf(legacySavename, sizeof(legacySavename),
+        "%s%s", romFile->getBasename(), suffix);
+    const int length = snprintf(savename, sizeof(savename),
+        "%s%s", romFile->getStorageBasename(), suffix);
+    if (legacyLength < 0 || legacyLength >= (int)sizeof(legacySavename) ||
+            length < 0 || length >= (int)sizeof(savename))
+        return 1;
+
     // Prefer an existing traditional same-name save. New files use the
     // writable FAT-safe basename captured while opening the ROM.
     saveFile = file_open(legacySavename, "r+b");
-    if (!saveFile && strcmp(legacySavename, savename) != 0)
+    if (!saveFile && strcmp(legacySavename, savename) != 0) {
+#ifdef C_IO_FUNCTIONS
+        if (!unusedSavePath(legacySavename))
+            return 1;
+#endif
         saveFile = file_open(savename, "r+b");
+    }
 
     int neededFileSize = ramSize;
     if (hasClock)
         neededFileSize += sizeof(ClockStruct);
 
-    int fileSize = 0;
-    if (saveFile) {
-        fileSize = file_getSize(saveFile);
-    }
-
-    bool createdNewSave = false;
-    if (!saveFile || fileSize < neededFileSize) {
-        // Extend the size of the file, or create it
-        if (!saveFile) {
-            // 3DS shouldn't run this part, it'll create the file automatically
+    if (!saveFile) {
 #ifdef C_IO_FUNCTIONS
-            // A failed r+b open is not proof that a save is missing.
-            if (!unusedSavePath(savename))
-                return 1;
-#endif
-            saveFile = file_open(savename, "wb");
-            if (!saveFile)
-                return 1;
-            file_seek(saveFile, neededFileSize-1, SEEK_SET);
-            file_putc(0, saveFile);
-
-#ifdef C_IO_FUNCTIONS
-            if (!file_close(saveFile)) {
-                saveFile = NULL;
-                return 1;
-            }
-#else
+        // Picolibc ignores fopen's 'x' flag. Never truncate on creation.
+        if (!unusedSavePath(savename))
+            return 1;
+        FileHandle* created = file_open(savename, "ab");
+        if (!created)
+            return 1;
+        if (file_getSize(created) != 0) {
+            file_close(created);
+            return 1;
+        }
+        // An erased 93LC56 EEPROM reads as all ones, not zero-filled SRAM.
+        if (romFile->getMBC() == MBC7 && ramSize >= 256)
+            memset(externRam, 0xff, 256);
+        if (ramSize)
+            file_write(externRam, 1, ramSize, created);
+        if (hasClock)
+            file_write(&gbClock, 1, sizeof(gbClock), created);
+        if (!file_close(created))
+            return 1;
+        saveFile = file_open(savename, "r+b");
+        if (!saveFile || file_getSize(saveFile) != neededFileSize) {
             file_close(saveFile);
+            saveFile = NULL;
+            return 1;
+        }
+#else
+        // The 3DS backend creates missing files during the original open.
+        return 1;
 #endif
-            saveFile = file_open(savename, "r+b");
-            if (!saveFile || file_getSize(saveFile) < neededFileSize) {
-                file_close(saveFile);
-                saveFile = NULL;
-                return 1;
-            }
-            createdNewSave = true;
-        }
-        else {
-            file_setSize(saveFile, neededFileSize);
-            if (!saveFile || file_getSize(saveFile) < neededFileSize) {
-                file_close(saveFile);
-                saveFile = NULL;
-                return 1;
-            }
-        }
     }
 
+    const int fileSize = file_getSize(saveFile);
     const bool storedClockAvailable = hasClock &&
         fileSize >= ramSize + (int)sizeof(ClockStruct);
 
-    if (createdNewSave && romFile->getMBC() == MBC7) {
-        // An erased 93LC56 EEPROM reads as all ones, not zero-filled SRAM.
-        memset(externRam, 0xff, 256);
-        file_seek(saveFile, 0, SEEK_SET);
-        file_write(externRam, 1, 256, saveFile);
-    }
     file_seek(saveFile, 0, SEEK_SET);
-    if (file_tell(saveFile) != 0) {
+    if (fileSize < 0 || file_tell(saveFile) != 0) {
         file_close(saveFile);
         saveFile = NULL;
         return 1;
     }
-    if (ramSize > 0)
-        file_read(externRam, 1, ramSize, saveFile);
-    if (file_tell(saveFile) != ramSize) {
-        // Keep the original save untouched if a read failed or was short.
-        // The initialized RAM may run without persistence for this session.
+    const int storedRam = fileSize < ramSize ? fileSize : ramSize;
+    if (storedRam > 0)
+        file_read(externRam, 1, storedRam, saveFile);
+    if (file_tell(saveFile) != storedRam) {
         file_close(saveFile);
         saveFile = NULL;
         return 1;
@@ -1021,6 +1013,29 @@ int Gameboy::loadSave(int saveId)
         const time_t now = getTime();
         if (gbClock.last <= 0 || gbClock.last > now)
             gbClock.last = now;
+    }
+
+    // Retry partial MBC7 creation without replacing the existing EEPROM prefix.
+    if (romFile->getMBC() == MBC7 && ramSize >= 256 && storedRam < 256) {
+        memset(externRam + storedRam, 0xff, 256 - storedRam);
+        file_seek(saveFile, storedRam, SEEK_SET);
+        file_write(externRam + storedRam, 1, 256 - storedRam, saveFile);
+#ifdef C_IO_FUNCTIONS
+        if (!file_flush(saveFile)) {
+            file_close(saveFile);
+            saveFile = NULL;
+            return 1;
+        }
+#endif
+    }
+    // Extend legacy files only after their existing SRAM has been read safely.
+    if (fileSize < neededFileSize) {
+        file_setSize(saveFile, neededFileSize);
+        if (file_getSize(saveFile) < neededFileSize) {
+            file_close(saveFile);
+            saveFile = NULL;
+            return 1;
+        }
     }
 
     // Autosave tracks logical 512-byte chunks. It intentionally doesn't cache
@@ -1059,7 +1074,16 @@ int Gameboy::saveGame()
             break;
     }
 
-    return flushSave() ? 0 : 1;
+    if (flushSave())
+        return 0;
+    // A restored state can replace all SRAM without setting any dirty bits.
+    if (autoSavingEnabled) {
+        memset(dirtySectors, 1, sizeof(dirtySectors));
+        saveModified = true;
+        if (romFile->getMBC() == MBC3 || romFile->getMBC() == HUC3)
+            autosaveClock = CLOCK_RETRY;
+    }
+    return 1;
 }
 
 bool Gameboy::flushSave() {
@@ -1074,12 +1098,17 @@ bool Gameboy::flushSave() {
 #endif
     autosaveClock = CLOCK_CLEAN;
     memset(dirtySectors, 0, sizeof(dirtySectors));
+    saveModified = false;
+    framesSinceAutosaveStarted = 0;
+    autosaveStarted = false;
     return true;
 }
 
 size_t Gameboy::getLinkSaveDataSize()
 {
     size_t size = getNumSramBanks()*0x2000;
+    if (!size && romFile->getMapper() == 0x11)
+        return 0; // Plain MBC3 has neither a timer nor RAM.
     if (romFile->getMBC() == MBC3 || romFile->getMBC() == HUC3)
         size += sizeof(ClockStruct);
     return size;
@@ -1167,10 +1196,6 @@ bool Gameboy::gameboySyncAutosave() {
     if (!flushSave())
         return false;
     printLog("SAVE %d sectors\n", totalSectors);
-
-    saveModified = false;
-    framesSinceAutosaveStarted = 0;
-    autosaveStarted = false;
     return true;
 }
 
@@ -1737,8 +1762,8 @@ int Gameboy::loadState(int stateNum) {
     setDoubleSpeed(doubleSpeed);
 
 
-    if (autoSavingEnabled && stateNum != -1)
-        saveGame(); // Synchronize save file on sd with file in ram
+    if (autoSavingEnabled && stateNum != -1 && saveGame() != 0)
+        printLog("State loaded; SRAM sync pending retry.\n");
 
     refreshGFX();
     soundEngine->refresh();

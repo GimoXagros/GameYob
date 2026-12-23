@@ -13,12 +13,12 @@ real-time clocks, cheats and built-in English, Korean and Japanese menus.
 GameYob Custom은 DS·DSi와 3DS의 DS 모드에서 실행하는 GB·GBC 에뮬레이터입니다.
 MBC3·HuC3 실시간 시계(RTC), 치트, 영어·한국어·일본어 메뉴를 지원합니다.
 
-## [v0.5.15](https://github.com/GimoXagros/GameYob/releases/tag/v0.5.15) · Choose one ZIP / 설치 파일 선택
+## [v0.5.16](https://github.com/GimoXagros/GameYob/releases/tag/v0.5.16) · Choose one ZIP / 설치 파일 선택
 
 | Package / 패키지 | DS · DS Lite · 3DS (DS mode) | DSi mode (TWL) |
 | --- | --- | --- |
-| [Standard / 기본](https://github.com/GimoXagros/GameYob/releases/download/v0.5.15/gameyob-v0.5.15.zip) | `gameyob.nds` | `gameyob_dsi.nds` |
-| [Side by side / 기존판과 함께 설치](https://github.com/GimoXagros/GameYob/releases/download/v0.5.15/gameyob-custom-v0.5.15.zip) | `gameyob-custom.nds` | `gameyob-custom-dsi.nds` |
+| [Standard / 기본](https://github.com/GimoXagros/GameYob/releases/download/v0.5.16/gameyob-v0.5.16.zip) | `gameyob.nds` | `gameyob_dsi.nds` |
+| [Side by side / 기존판과 함께 설치](https://github.com/GimoXagros/GameYob/releases/download/v0.5.16/gameyob-custom-v0.5.16.zip) | `gameyob-custom.nds` | `gameyob-custom-dsi.nds` |
 
 Both ZIPs contain the same binaries under different names, guides, language
 examples, notices and checksums. Neither includes ROMs, BIOS, firmware or
@@ -34,24 +34,23 @@ not force that mode. 이전 빌드를 교체하기 전에 세이브·상태·설
 
 ## What's new / 변경 사항
 
-- **Detect GBA:** corrected color-mode startup registers and BIOS handoff.
-  The reporter confirmed Korean Pokémon Silver now starts on hardware.
-  Detect GBA changes boot identification, not game speed.
-- **Saves:** retry failed SRAM and RTC writes before leaving the game.
-  Save states are written to a temporary file before replacing the previous slot.
-- **GB Printer:** the tested Tales of Phantasia: Narikiri Dungeon print now
-  produces one 160×144 BMP instead of two white strips. This was verified
-  on the PC core with both Japanese and Korean editions.
+- **Saves:** if a save cannot be opened or read, press **A** to retry or
+  **B** to choose another ROM. Failed writes can be retried before switching
+  games, changing autosave or starting a link.
+- **Local Link:** player 1 owns save states and Suspend. Use **Swap Focus**
+  to return to P1. Battery saves remain separate (`.sav` and `.sa2`).
+- **GB Printer:** direct launches now keep numbered BMPs beside the ROM
+  even with a short fallback name. Tales of Phantasia: Narikiri Dungeon
+  prints the character and caption together at 75–125% density.
 
-- **GBA 감지:** 컬러 모드의 초기 레지스터와 BIOS 종료 처리를 수정했습니다.
-  한국어판 포켓몬스터 은은 제보자가 실기에서 정상 부팅을 확인했습니다.
-- **저장:** SRAM·RTC 기록 실패 시 종료 전 재시도할 수 있습니다.
-  상태 저장은 임시 파일 기록을 마친 뒤 기존 슬롯을 교체합니다.
-- **GB 프린터:** 테일즈 오브 판타지아 나리키리 던전의 인쇄물이 백지 두 장으로
-  나뉘던 문제를 수정했습니다. 한글판과 일본어판 모두 PC 코어에서 그림과
-  글자가 담긴 160×144 BMP 한 장을 확인했습니다.
+- **저장:** 세이브를 열거나 읽지 못하면 **A**로 재시도하거나 **B**로 ROM을 다시
+  선택하세요. 게임·자동 저장 설정·링크 전환 중 기록에 실패해도 재시도할 수 있습니다.
+- **로컬 링크:** 상태 저장과 일시중단은 1P 전용입니다. **포커스 교체**로 1P로
+  돌아가세요. 게임 내 저장은 1P `.sav`, 2P `.sa2`로 구분합니다.
+- **GB 프린터:** 런처에서 한글 이름의 ROM을 직접 실행해도 BMP를 ROM 옆에
+  저장합니다. 나리키리 던전은 농도 75~125%에서 그림과 이름을 한 장에 출력합니다.
 
-[Release notes / 변경 내역](docs/releases/v0.5.15.md) · [Changelog](CHANGELOG) · [All releases / 이전 버전](https://github.com/GimoXagros/GameYob/releases) · [Tags](https://github.com/GimoXagros/GameYob/tags)
+[Release notes / 변경 내역](docs/releases/v0.5.16.md) · [Changelog](CHANGELOG) · [All releases / 이전 버전](https://github.com/GimoXagros/GameYob/releases) · [Tags](https://github.com/GimoXagros/GameYob/tags)
 
 ## Quick start / 시작하기
 
@@ -72,10 +71,10 @@ See [custom language files](languages/README.md) for editable templates.
 - SGB border and partial host-runtime support; a complete SNES host is **not** claimed.
 - Game Boy Printer packet handling and numbered BMP output beside the ROM.
 - English, Japanese, and Korean menus and guides; editable language files.
-- The v0.5.15 DS banner reads `GameYob Custom` / `A Gameboy Emulator for DS` /
+- The v0.5.16 DS banner reads `GameYob Custom` / `A Gameboy Emulator for DS` /
   `GimoXagros`, using the supplied transparent icon.
 
-기능의 범위와 검증 한계는 [v0.5.15 릴리스 기록](docs/releases/v0.5.15.md)과
+기능의 범위와 검증 한계는 [v0.5.16 릴리스 기록](docs/releases/v0.5.16.md)과
 [CHANGELOG](CHANGELOG)에 있습니다. SGB 호스트 구현과 희귀 카트리지 실기
 검증은 아직 완료되지 않았습니다.
 
@@ -84,11 +83,11 @@ See [custom language files](languages/README.md) for editable templates.
 [TODO: priorities, difficulty and hardware checks / 우선순위·난이도·실기 검증](TODO.md)
 · [Game compatibility / 호환성 기록](docs/features/emulation-compatibility.md)
 
-The proposed v0.5.16 focus is save safety and DS/DSi validation of printing
-and Local Link. Native 3DSX remains [deferred](backup/3dsx/TODO.md).
+Next checks: two-device NiFi, older save states and display/audio regressions.
+Native 3DSX remains [deferred](backup/3dsx/TODO.md).
 
-v0.5.16은 저장 실패 대응과 DS·DSi 프린터·로컬 링크 실기 검증을 우선하는
-방향을 제안합니다. 네이티브 3DSX는 계속 보류합니다.
+다음 확인 대상은 두 기기 간 무선 링크, 구버전 상태 파일, 화면·음향 회귀입니다.
+네이티브 3DSX는 계속 보류합니다.
 
 User-reported good overall performance on a 3DS in DS mode does not establish
 all-games or all-device compatibility. When [reporting an issue](https://github.com/GimoXagros/GameYob/issues/new), provide the
