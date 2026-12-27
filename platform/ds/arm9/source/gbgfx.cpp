@@ -1817,6 +1817,14 @@ void drawScanline_P2(int scanline) {
                 state->winOverlayCnt = (BG_MAP_BASE(overlay_map_base[winMap]) | BG_TILE_BASE(tileBase) | win_overlay_priority);
                 state->bgOverlayCnt = (BG_MAP_BASE(overlay_map_base[bgMap]) | BG_TILE_BASE(tileBase) | bg_overlay_priority);
             }
+            else if (gameboy->gbMode == CGB) {
+                // LCDC.0 clear: even low-priority OBJ must win. Use filled
+                // tiles so the color-zero plane cannot hide colors 1-3 on a tie.
+                state->winAllCnt |= spr_priority_low;
+                state->bgAllCnt |= spr_priority_low;
+                state->winColor0Cnt = state->winCnt = state->winOverlayCnt = state->winAllCnt;
+                state->bgColor0Cnt = state->bgCnt = state->bgOverlayCnt = state->bgAllCnt;
+            }
             else {
                 // Give these layers the same priority as the regular layers.
                 state->winOverlayCnt = (BG_MAP_BASE(overlay_map_base[winMap]) | BG_TILE_BASE(tileBase) | win_priority);

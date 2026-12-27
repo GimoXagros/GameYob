@@ -55,6 +55,8 @@
     <string key="Wireless Link">Wireless Link</string>
     <string key="Local Link">Local Link</string>
     <string key="Swap Focus">Swap Focus</string>
+    <string key="End Local Link">End Local Link</string>
+    <string key="P2 save failed. Try again.">P2 save failed. Try again.</string>
     <string key="Off">Off</string>
     <string key="On">On</string>
     <string key="Low">Low</string>

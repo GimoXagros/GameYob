@@ -96,8 +96,8 @@ const int INPUT_BUFFER_SIZE = 64;
 volatile u8 receivedInput[INPUT_BUFFER_SIZE];
 volatile u32 receivedInputFrame[INPUT_BUFFER_SIZE];
 volatile bool receivedInputReady[INPUT_BUFFER_SIZE];
-u8 sentInput[INPUT_BUFFER_SIZE];
-u32 sentInputFrame[INPUT_BUFFER_SIZE];
+volatile u8 sentInput[INPUT_BUFFER_SIZE];
+volatile u32 sentInputFrame[INPUT_BUFFER_SIZE];
 
 struct StateHashEntry {
     u32 frame;
@@ -437,6 +437,12 @@ void packetHandler(int packetID, int readlength)
             view.header.hostId == hostId))
         return;
 
+    // Discovery can change hostId before nifiStartLink clears the previous input history.
+    if (!nifiInputDest && (view.header.command == NIFI_CMD_INPUT ||
+            view.header.command == NIFI_CMD_INPUT_REQUEST ||
+            view.header.command == NIFI_CMD_STATE_HASH))
+        return;
+
     if (view.header.command == NIFI_CMD_ACKNOWLEDGE) {
         acknowledgedSequence = view.header.ackSequence;
         return;
@@ -684,7 +690,7 @@ int loadOtherRom() {
 int nifiStartLink() {
     nifiFrameCounter = -1;
     memset((void*)receivedInputReady, 0, sizeof(receivedInputReady));
-    memset(sentInputFrame, 0xff, sizeof(sentInputFrame));
+    memset((void*)sentInputFrame, 0xff, sizeof(sentInputFrame));
     memset(localStateHashes, 0, sizeof(localStateHashes));
     memset(oldInputs, 0xff, sizeof(oldInputs));
 
@@ -989,13 +995,15 @@ void nifiUpdateInput() {
             for (int i=0; i<OLD_INPUTS_BUFFER_SIZE-1; i++)
                 oldInputs[i] = oldInputs[i+1];
             oldInputs[OLD_INPUTS_BUFFER_SIZE-1] = buttonsPressed;
-        }
 
-        int sentIndex = inputFrame & (INPUT_BUFFER_SIZE - 1);
-        sentInputFrame[sentIndex] = inputFrame;
-        // A paused frame can be polled repeatedly with different physical
-        // buttons. Resends and local execution must use the original sample.
-        sentInput[sentIndex] = oldInputs[OLD_INPUTS_BUFFER_SIZE-1];
+            // The radio callback must see the original sample and frame tag together.
+            const int sentIndex = inputFrame & (INPUT_BUFFER_SIZE - 1);
+            const int previousIme = REG_IME;
+            REG_IME = 0;
+            sentInput[sentIndex] = buttonsPressed;
+            sentInputFrame[sentIndex] = inputFrame;
+            REG_IME = previousIme;
+        }
 
         // Send input to other ds
         INT_TO(buffer+1, inputFrame-OLD_INPUTS_BUFFER_SIZE+1);
@@ -1028,8 +1036,17 @@ void nifiUpdateInput() {
             nifiConsecutiveWaitingFrames = 0;
             printLog("Connection lost!\n");
             nifiStop();
-            printLog("Nifi turned off.\n");
+            const bool stopped = nifiLinkType != LINK_CABLE || mgr_stopGb2();
+            if (nifiLinkType == LINK_SGB)
+                gameboy->controllers[1] = 0xff;
             gameboy->controllers[0] = buttonsPressed;
+            mgr_pause();
+            forceReleaseKey(0xffffffff);
+            fastForwardKey = fastForwardMode = false;
+            sharedData->hyperSound = hyperSound;
+            if (!isMenuOn())
+                displayMenu();
+            printMenuMessage(stopped ? "Connection lost." : "SRAM save failed. Retry link.");
             return;
         }
 

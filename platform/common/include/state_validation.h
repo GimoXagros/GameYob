@@ -58,7 +58,7 @@ inline bool stateExpectedPayloadSize(size_t fileSize, int version,
             !stateAdvance(&cursor, stateBytes, fileSize) ||
             !stateAdvance(&cursor, mapperBytes, fileSize))
         return false;
-    if (version >= 3) {
+    if (version >= 4) {
         if (!stateAdvance(&cursor, sizeof(bool), fileSize))
             return false;
         if (sgbEnabled &&

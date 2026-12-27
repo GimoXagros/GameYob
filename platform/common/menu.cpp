@@ -607,6 +607,11 @@ void setAutoSaveFunc(int value) {
         unmuteSND();
 }
 
+void closeMenuAndUpdateScreens() {
+    closeMenu();
+    updateScreens();
+}
+
 void localLinkFunc(int value) {
 #ifdef NIFI
     // Detach the wireless handler and input pointers before releasing player 2.
@@ -624,6 +629,25 @@ void localLinkFunc(int value) {
     }
     mgr_setInternalClockGb(gameboy);
     printMenuMessage("Local link started.");
+}
+
+static bool canEndLocalLink() {
+#ifdef NIFI
+    if (nifiIsLinked())
+        return false;
+#endif
+    return gb2 != NULL;
+}
+
+void endLocalLinkFunc(int) {
+    if (!canEndLocalLink())
+        return;
+    if (!mgr_stopGb2()) {
+        mgr_pause();
+        printMenuMessage("P2 save failed. Try again.");
+        return;
+    }
+    closeMenuAndUpdateScreens();
 }
 #ifdef _3DS
 void audioInfoFunc(int value) {
@@ -750,7 +774,7 @@ SubMenu menuList[] = {
     },
     {
         "Linking",
-        3,
+        4,
         {
 #if defined(DS) || defined(_3DS)
             {"Wireless Link", (void (*)(int))nifiInterLinkMenu, 0, {}, 0, MENU_DS | MENU_3DS},
@@ -759,6 +783,7 @@ SubMenu menuList[] = {
 #endif
             {"Local Link", localLinkFunc, 0, {}, 0, MENU_ALL},
             {"Swap Focus", (void (*)(int))mgr_swapFocus, 0, {}, 0, MENU_ALL},
+            {"End Local Link", endLocalLinkFunc, 0, {}, 0, MENU_ALL},
         }
     }
 };
@@ -926,11 +951,6 @@ void menuActivateOption() {
             menuList[menu].options[option].selection);
 }
 
-void closeMenuAndUpdateScreens() {
-    closeMenu();
-    updateScreens();
-}
-
 #ifdef DS
 bool handleMenuTouch() {
     if (!touchMenuEnabled)
@@ -986,6 +1006,11 @@ bool handleMenuTouch() {
 #endif
 
 void redrawMenu() {
+    if (canEndLocalLink())
+        enableMenuOption("End Local Link");
+    else
+        disableMenuOption("End Local Link");
+
     PrintConsole* oldConsole = getPrintConsole();
     setPrintConsole(menuConsole);
     clearConsole();

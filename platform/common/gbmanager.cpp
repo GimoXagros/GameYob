@@ -188,8 +188,11 @@ bool mgr_stopGb2(bool saveMain) {
     delete gb2;
     gb2 = NULL;
 
-    if (gameboy)
+    if (gameboy) {
+        // A scheduled external-clock byte belongs only to the detached peer.
+        gameboy->cycleToSerialTransfer = -1;
         gameboy->linkedGameboy = NULL;
+    }
     gbUno = gameboy;
     gbDuo = NULL;
     hostGb = gameboy;
@@ -363,8 +366,10 @@ bool mgr_unloadRom(bool saveHandled) {
         delete mainRom;
     }
 
-    if (gameboy)
+    if (gameboy) {
+        gameboy->cycleToSerialTransfer = -1;
         gameboy->linkedGameboy = NULL;
+    }
     gbUno = gameboy;
     gb2 = NULL;
     gbDuo = NULL;

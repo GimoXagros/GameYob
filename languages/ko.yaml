@@ -57,6 +57,8 @@ strings:
   "Wireless Link": "무선 링크"
   "Local Link": "로컬 링크"
   "Swap Focus": "조작 전환"
+  "End Local Link": "로컬 링크 종료"
+  "P2 save failed. Try again.": "2P 저장 실패. 종료 재시도"
   "Off": "끔"
   "On": "켬"
   "Low": "약"

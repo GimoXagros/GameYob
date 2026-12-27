@@ -1,5 +1,24 @@
 # Emulation regression and compatibility status
 
+## v0.5.17 checks
+
+- **H1 / H4 / H5:** the tester reported normal saves and RTC, two-device
+  wireless play, display and sound on `5ae25969ef52-t`. Not all launcher
+  combinations, session durations or deliberate failures were reported.
+- **H3:** End Local Link was added **after** that report. Host tests cover
+  both focus positions, manual and automatic saving, short writes, failed
+  flushes, retry, the next P1 frame and separate SRAM/RTC after restart.
+  Device verification is pending. [Menu and radio](../../tests/nifi_ds_session_test.py)
+  · [Save transitions](../../tests/save_transition_test.cpp).
+- **NiFi:** simulated cable and SGB sessions compare 462 input frames under
+  loss, delay, duplication and reconnects. They do not measure RF performance.
+- **States:** 14 synthetic v1–8 migrations and 25 invalid inputs. PC files
+  produced by historical v3/v5/v7 writers also resumed in new v8 slots.
+  Device ABIs and early v3 clock variants remain unverified. Use copies.
+- **Display and audio:** CGB priority and window transitions use simulated
+  DS registers. [Sound routing](../../tests/ds_sound_routing_test.py) checks
+  NR50/NR51 and mute transitions, not analog audio quality.
+
 ## DS/DSi coverage and validation limits
 
 | Area | Implemented behavior | Automated check |

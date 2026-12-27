@@ -8,7 +8,7 @@ require Internet access. See the [user guide](../guides/user-guide.en.md) for se
 
 Every packet carries:
 
-- `YOB2` magic and protocol version;
+- `YOB3` magic and protocol version;
 - host/session ID and full-file sender ROM fingerprint;
 - packet sequence and exact acknowledged sequence;
 - declared payload length;
@@ -31,6 +31,15 @@ identity strings use explicit lengths and capacity checks instead of
 - A deterministic state hash is exchanged every 60 frames; mismatches are
   logged with the first detected frame.
 - Initial SRAM plus MBC3/HuC3 clock transfer is length-checked and reliable.
+
+If input is missing for 120 consecutive polls, the emulator stops wireless
+communication, pauses and opens the menu. The cable peer is detached or the
+second SGB pad is released. If saving prevents detachment, keep the emulator
+open and retry after checking the storage. The threshold counts polls, not seconds.
+
+The [host test](../../tests/nifi_ds_session_test.py) drives both endpoints
+with simulated loss, duplication and late packets across the 64-frame boundary.
+It does not exercise physical radios, actual trades or long-session timing.
 
 ## Native Nintendo 3DS LAN backend (archived)
 

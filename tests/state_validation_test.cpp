@@ -46,17 +46,17 @@ int main() {
     assert(stateStructBytesForVersion(8, 80, 84, 88) == 88);
 
     // Synthetic fixtures exercise every byte truncation without containing a
-    // ROM or relying on a platform ABI. Version 1-2 have no mapper/SGB tail.
+    // ROM or relying on a platform ABI. Mapper data starts at v3, SGB at v4.
     for (int version = 1; version <= 8; ++version) {
         const size_t stateBytes = stateStructBytesForVersion(version, 80, 84, 88);
-        const size_t mapperBytes = version >= 3 ? 9 : 0;
-        const bool sgb = version >= 3;
+        const size_t mapperBytes = version >= 3 ? 3 : 0; // HuC3
+        const bool sgb = version >= 4;
         const size_t legacySgb = 374;
         const size_t extendedSgb = version >= 7 ? 4130 : 0;
         const bool host = version >= 7;
         const size_t hostBytes = 263496;
         const size_t expected = 100 + stateBytes + mapperBytes +
-            (version >= 3 ? sizeof(bool) : 0) +
+            (version >= 4 ? sizeof(bool) : 0) +
             (sgb ? legacySgb + extendedSgb + (host ? hostBytes : 0) : 0);
         for (size_t cut = 0; cut < expected; ++cut)
             assert(!stateExpectedPayloadSize(cut, version, 100, stateBytes,

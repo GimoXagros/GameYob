@@ -55,6 +55,8 @@
     <string key="Wireless Link">無線通信</string>
     <string key="Local Link">本体内通信</string>
     <string key="Swap Focus">操作を切替</string>
+    <string key="End Local Link">本体内通信を終了</string>
+    <string key="P2 save failed. Try again.">2P保存失敗。終了を再試行</string>
     <string key="Off">切</string>
     <string key="On">入</string>
     <string key="Low">弱</string>

@@ -50,9 +50,37 @@ static void testCgbPriorityCancellation() {
     assert(gb_render::cgbSpriteWins(true, false, 2, false));
 }
 
+static void testWindowCrossesSprite() {
+    // An opaque OBJ at x=80 crosses a priority window over an ordinary BG.
+    // Each row is the WX sampled for that line, not a dot-accurate PPU model.
+    const struct {
+        uint8_t wx, color;
+        bool behind, priority;
+        int windowLine;
+        char winner;
+    } rows[] = {
+        {88, 2, false, true,  0, 'O'}, // window starts one pixel to the right
+        {87, 2, false, true,  1, 'W'},
+        {87, 0, true,  true,  2, 'O'},
+        {167,2, true,  true,  2, 'B'},
+        {0,  3, true,  false, 3, 'O'},
+        {7,  3, true,  true,  4, 'W'},
+    };
+    int line = -1, ly = 20;
+    for (const auto& row : rows) {
+        const auto span = gb_render::windowSpan(row.wx, 20, ly, true);
+        const bool win = span.visible && span.screenStart <= 80;
+        line = gb_render::nextWindowLine(line, false, ly++, 20, row.wx, true);
+        assert(line == row.windowLine);
+        const bool obj = gb_render::cgbSpriteWins(row.priority, win, row.color, row.behind);
+        assert((obj ? 'O' : win ? 'W' : 'B') == row.winner);
+    }
+}
+
 int main() {
     testWindowClipping();
     testSpriteOrder();
     testCgbPriorityCancellation();
+    testWindowCrossesSprite();
     return 0;
 }

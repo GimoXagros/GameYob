@@ -13,15 +13,26 @@ source = r"""
 #include <cstdlib>
 #include <cstring>
 #include <new>
+#include <vector>
 #include "nifi_protocol.h"
 using u8 = uint8_t;
 using u16 = uint16_t;
 using u32 = uint32_t;
-#include "nifi.h"
+using Packet = std::vector<u8>;
+"""
+session = (root / "platform/common/include/nifi.h").read_text(encoding="utf8").replace("#pragma once", "")
+session += r"""
 enum { MAX_FILENAME_LEN=768, KEY_A=1, KEY_B=2, MENU_KEY_A=1, MENU_KEY_B=2,
        MENU_KEY_UP=4, MENU_KEY_DOWN=8, INIT_ONLY=1, WIFI_LOCAL_ONLY=2,
        CONSOLE_COLOR_WHITE=0, CONSOLE_COLOR_LIGHT_YELLOW=1 };
 bool mapped = true;
+volatile int REG_IME = 1;
+bool hyperSound = true;
+struct SharedData { bool hyperSound; } shared, *sharedData = &shared;
+bool menuOn, fastForwardKey, fastForwardMode;
+bool isMenuOn() { return menuOn; }
+void displayMenu() { assert(!menuOn); menuOn = true; }
+void forceReleaseKey(int) {}
 bool autoSavingEnabled, simulatePeer;
 int handshakes, resets, imports, receipts;
 void receiveSave();
@@ -64,7 +75,8 @@ u8 buttonsPressed;
 bool paused, available = true;
 bool mgr_isPaused() { return paused; }
 void mgr_pause() { paused = true; } void mgr_unpause() { paused = false; }
-void mgr_reset() { ++resets; } void mgr_setInternalClockGb(Gameboy*) {}
+void closeMenuAndUpdateScreens() { menuOn = false; mgr_unpause(); }
+void mgr_reset() { ++resets; mgr_frameCounter = 0; } void mgr_setInternalClockGb(Gameboy*) {}
 bool mgr_save(bool pendingOnly) {
     assert(autoSavingEnabled == pendingOnly);
     Gameboy* slots[] = {gameboy, gb2};
@@ -73,12 +85,15 @@ bool mgr_save(bool pendingOnly) {
             return false;
     return true;
 }
-bool handlerAttached;
+bool handlerAttached, failStop;
 extern u8* nifiOtherInputDest;
 bool mgr_stopGb2(bool saveMain = false) {
-    if (gb2 == &peer)
+    if (gb2 == &peer || gameboy == &peer) {
         assert(!handlerAttached && !nifiOtherInputDest);
-    if (saveMain) {
+        if (failStop) return false;
+        // Wireless slot -1 has no save file.
+        assert(!saveMain);
+    } else if (saveMain) {
         if (!mgr_save(autoSavingEnabled)) return false;
     } else if (gb2) {
         auto second = gameboy == &secondary ? gameboy : gb2;
@@ -106,7 +121,9 @@ static int attempts;
 static bool retry;
 static u16 expectedAck;
 int Wifi_RawTxFrame(size_t, int, u16*);
-u8 incoming[32 + nifi::HEADER_SIZE + 1];
+u8 incoming[32 + nifi::HEADER_SIZE + nifi::MAX_PACKET_PAYLOAD];
+Packet beacon, lateRequest;
+void receive(const Packet& packet);
 void Wifi_RxRawReadPacket(int, int len, u16* p) { memcpy(p, incoming, len); }
 void printLog(const char*, ...) {} void iprintfColored(int, const char*, ...) {}
 void clearConsole() {} void consoleClear() {}
@@ -121,20 +138,30 @@ void inputUpdateVBlank() {
     key = keys[step++];
     if (key == 16 || key == 17) { foundHost = true; linkedRomId = key - 15; }
     if (key == 32) { foundClient = true; linkedRomId = 1; }
+    if (key == 64) {
+        receive(beacon);
+        if (!lateRequest.empty()) receive(lateRequest);
+    }
     if (simulatePeer && (key == 16 || key == 32)) receiveSave();
 }
 int mapMenuKey(int k) { return k; }
 bool keyJustPressed(int k) { return key == k; }
 bool keyPressedAutoRepeat(int k) { return (key & k) != 0; }
 """
-source += ds[ds.index("void nifiLinkTypeMenu();"):]
-start = menu.index("void localLinkFunc(")
-source += "\n#define NIFI\n" + menu[start:menu.index("\n}", start) + 2]
-source += r"""
+session += ds[ds.index("void nifiLinkTypeMenu();"):]
+session += "\n#define NIFI\n"
+for signature in ("void localLinkFunc(", "static bool canEndLocalLink(", "void endLocalLinkFunc("):
+    start = menu.index(signature)
+    session += menu[start:menu.index("\n}", start) + 2] + "\n"
+assert '{"End Local Link", endLocalLinkFunc,' in menu
+session += r"""
+Packet tx[NIFI_CMD_STATE_HASH + 1];
 int Wifi_RawTxFrame(size_t len, int, u16* data) {
     if (simulatePeer) {
         nifi::PacketView packet;
         assert(nifi::decodePacket((u8*)data, len, &packet) == nifi::DECODE_OK);
+        assert(packet.header.command <= NIFI_CMD_STATE_HASH);
+        tx[packet.header.command].assign((u8*)data, (u8*)data + len);
         if (packet.header.command == NIFI_CMD_HOST || packet.header.command == NIFI_CMD_CLIENT) {
             u8 link;
             u32 id;
@@ -156,6 +183,12 @@ int Wifi_RawTxFrame(size_t len, int, u16* data) {
     return 0;
 }
 
+void receive(const Packet& packet) {
+    assert(!packet.empty() && packet.size() <= sizeof(incoming) - 32);
+    memcpy(incoming + 32, packet.data(), packet.size());
+    packetHandler(0, 32 + packet.size());
+}
+
 void receiveSave() {
     nifi::PacketHeader h{};
     h.command = NIFI_CMD_TRANSFER_SRAM;
@@ -163,8 +196,117 @@ void receiveSave() {
     h.hostId = hostId;
     h.payloadSize = h.fragmentCount = h.totalSize = 1;
     u8 value = 99;
-    assert(nifi::encodePacket(incoming + 32, sizeof(incoming) - 32, h, &value));
-    packetHandler(0, sizeof(incoming));
+    size_t size = nifi::encodePacket(incoming + 32, sizeof(incoming) - 32, h, &value);
+    assert(size);
+    packetHandler(0, 32 + size);
+}
+"""
+# Separate DS globals and callbacks, with the same production codec on both sides.
+source += "namespace host {\n" + session + "\n}\n" + session
+source += r"""
+
+void checkRecovery(int type) {
+    simulatePeer = host::simulatePeer = true;
+    host::nifiLinkType = type;
+    const int advertise[] = {32}, cancel[] = {64, KEY_B}, join[] = {64, KEY_A};
+    Packet previous, delayed, oldRequest;
+    for (int round = 0; round < 3; ++round) {
+        host::step = host::imports = host::resets = 0;
+        host::keys = advertise;
+        host::nifiHostMenu();
+        beacon = host::tx[NIFI_CMD_HOST];
+        tx[NIFI_CMD_INPUT].clear();
+        step = imports = resets = 0;
+        keys = cancel;
+        nifiClientMenu();
+        assert(!handlerAttached && !nifiIsLinked());
+        assert(tx[NIFI_CMD_INPUT].empty()); // No reply to the previous session's request.
+        step = 0;
+        keys = join;
+        nifiClientMenu();
+        assert(isClient && host::isHost && hostId == host::hostId && tx[NIFI_CMD_INPUT].empty());
+        assert(nifiInputDest == &primary.controllers[type == LINK_SGB ? 1 : 0]);
+        assert(host::nifiOtherInputDest == (type == LINK_SGB ?
+                    &host::primary.controllers[1] : &host::peer.controllers[0]));
+        if (!previous.empty()) receive(previous);
+
+        for (int f = 0; f <= 76; ++f) {
+            mgr_frameCounter = host::mgr_frameCounter = f;
+            host::buttonsPressed = f + round;
+            buttonsPressed = 200 - f;
+            host::nifiUpdateInput();
+            if (f == 76) {
+                // Four client packets went missing, including the lag history.
+                assert(host::paused);
+                lateRequest = host::tx[NIFI_CMD_INPUT_REQUEST];
+                receive(lateRequest);
+                host::receive(tx[NIFI_CMD_INPUT]);
+                host::nifiUpdateInput();
+            }
+            assert(!host::paused);
+            if (f == 0) previous = host::tx[NIFI_CMD_INPUT];
+            if (f == 8) {
+                // Lose this input and its first request. No new sample while paused.
+                delayed = host::tx[NIFI_CMD_INPUT];
+                for (int poll = 1; poll <= 10; ++poll) {
+                    tx[NIFI_CMD_INPUT_REQUEST].clear();
+                    nifiUpdateInput();
+                    assert(paused);
+                    assert(!tx[NIFI_CMD_INPUT_REQUEST].empty() == (poll == 1 || poll == 10));
+                    buttonsPressed = 0;
+                }
+                oldRequest = tx[NIFI_CMD_INPUT_REQUEST];
+                host::receive(oldRequest);
+                assert(host::tx[NIFI_CMD_INPUT].size() == nifi::HEADER_SIZE + 6);
+            }
+            receive(host::tx[NIFI_CMD_INPUT]);
+            if (f == 72) {
+                receive(delayed);
+                receive(delayed);
+                host::tx[NIFI_CMD_INPUT].clear();
+                host::receive(oldRequest);
+                assert(host::tx[NIFI_CMD_INPUT].empty()); // Frame 8 has been evicted.
+            }
+            nifiUpdateInput();
+            assert(REG_IME == 1 && host::REG_IME == 1);
+            assert(!paused && *nifiOtherInputDest == f + round);
+            assert(*nifiInputDest == (f < 4 ? 0xff : 200 - (f - 4)));
+            assert(*nifiOtherInputDest == *host::nifiInputDest);
+            assert(*nifiInputDest == *host::nifiOtherInputDest);
+            if (f < 72 || f == 76) host::receive(tx[NIFI_CMD_INPUT]);
+        }
+        // The host already has its menu open; the client has not opened it.
+        host::menuOn = true;
+        fastForwardKey = fastForwardMode = true;
+        shared.hyperSound = false;
+        mgr_frameCounter = host::mgr_frameCounter = 81;
+        if (type == LINK_CABLE && round == 1) {
+            gameboy = &peer;
+            gb2 = &primary;
+        }
+        failStop = type == LINK_CABLE && round == 2;
+        for (int poll = 1; poll < 120; ++poll) {
+            nifiUpdateInput();
+            host::nifiUpdateInput();
+            assert(handlerAttached && host::handlerAttached && paused && host::paused);
+        }
+        nifiUpdateInput();
+        host::nifiUpdateInput();
+        assert(!host::gb2 && gb2 == (failStop ? &peer : nullptr));
+        assert(gameboy == &primary && primary.controllers[0] == buttonsPressed);
+        assert(!handlerAttached && !host::handlerAttached && !nifiIsLinked() && !host::nifiIsLinked());
+        assert(menuOn && host::menuOn && paused && host::paused);
+        assert(!fastForwardKey && !fastForwardMode && shared.hyperSound);
+        assert(!strcmp(host::message, "Connection lost."));
+        assert(!strcmp(message, failStop ? "SRAM save failed. Retry link." : "Connection lost."));
+        if (type == LINK_SGB)
+            assert(primary.controllers[1] == 0xff && host::primary.controllers[1] == 0xff);
+        if (failStop) {
+            failStop = false;
+            assert(mgr_stopGb2());
+        }
+        menuOn = host::menuOn = paused = host::paused = false;
+    }
 }
 
 void checkSaveGate(bool client, int type, bool failPrimary, bool localLink = true) {
@@ -203,6 +345,9 @@ void checkSaveGate(bool client, int type, bool failPrimary, bool localLink = tru
     receiveSave(); // Replays after startup cannot replace live RAM.
     assert(imports == expected && receipts == 2 * expected);
     assert(handlerAttached && nifiOtherInputDest);
+    assert(!canEndLocalLink());
+    endLocalLinkFunc(0);
+    assert(handlerAttached && nifiIsLinked() && nifiOtherInputDest);
     localLinkFunc(0);
     assert(!receivedSram && !nifiInitialized && !handlerAttached && !nifiOtherInputDest);
     assert(gameboy == &primary && gb2 == &secondary);
@@ -213,9 +358,32 @@ void checkSaveGate(bool client, int type, bool failPrimary, bool localLink = tru
     secondary.writable = true;
     localLinkFunc(0);
     assert(!strcmp(message, "Local link started.") && secondary.saved == 22);
+    if (client) {
+        gameboy = &secondary;
+        gb2 = &primary;
+    }
+    menuOn = true;
+    const int before = resets;
+    primary.writable = secondary.writable = false;
+    secondary.ram = 23;
+    assert(canEndLocalLink());
+    endLocalLinkFunc(0);
+    assert(menuOn && paused && canEndLocalLink() && secondary.saved == 22);
+    assert(gameboy == (client ? &secondary : &primary));
+    assert(!strcmp(message, "P2 save failed. Try again."));
+    secondary.writable = true;
+    endLocalLinkFunc(0);
+    assert(!menuOn && !paused && !gb2 && gameboy == &primary);
+    assert(secondary.saved == 23 && resets == before && !canEndLocalLink());
+    primary.writable = true;
 }
 
 int main(int argc, char** argv) {
+    if (argv[1][0] == 'l') {
+        checkRecovery(LINK_CABLE);
+        checkRecovery(LINK_SGB);
+        return 0;
+    }
     if (argv[1][0] == 's') {
         const int wrongGame[] = {17, KEY_A};
         keys = wrongGame;
@@ -304,8 +472,9 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run([os.environ.get("CXX", "g++"), "-std=c++17", "-Iplatform/common/include",
                     "platform/common/nifi_protocol.cpp", "-x", "c++", "-", "-o", str(exe)],
                    input=source, text=True, check=True, cwd=root)
-    failures = [case for case in ("menus", "client", "host", "remap", "ack", "save")
+    failures = [case for case in ("menus", "client", "host", "remap", "ack", "save", "loss")
                 if subprocess.run([str(exe), case], timeout=5).returncode]
     if failures:
         raise SystemExit(f"NiFi session checks failed: {failures}")
     print("PASS: DS NiFi cancellation, sampling, save guards/retry, local handoff, ROM remap and ACK retry")
+    print("PASS: paired DS NiFi cable/SGB loss, ring wrap, timeout, menu return and reconnect isolation")

@@ -57,6 +57,8 @@ strings:
   "Wireless Link": "無線通信"
   "Local Link": "本体内通信"
   "Swap Focus": "操作を切替"
+  "End Local Link": "本体内通信を終了"
+  "P2 save failed. Try again.": "2P保存失敗。終了を再試行"
   "Off": "切"
   "On": "入"
   "Low": "弱"

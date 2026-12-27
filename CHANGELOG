@@ -1,3 +1,13 @@
+Version 0.5.17 (2026-12-28):
+- Add Linking > End Local Link: save P2 and resume P1 from either focus.
+  Pause with both players intact on write failure. Clear pending peer transfers.
+- Protect NiFi input history across reconnects, retries and ring wrap. Return
+  to the paused menu on timeout; release the remote peer or SGB pad.
+- Correct v3 RTC selection and state layout, and distinguish 16-bank SRAM
+  from the short four-bank v4 save-state variant for RAM header 0x04.
+- Fix CGB sprite priority when LCDC bit 0 is clear. Expand DS window, sound
+  routing, link and save migration tests. Update all three languages.
+
 Version 0.5.16 (2026-12-24):
 - Offer Retry / Choose ROM on save open or read failure. Check short-file
   extension and keep pending writes available for retry across transitions.

@@ -23,6 +23,7 @@ static void testRoundTrip() {
 
     nifi::PacketView view;
     assert(nifi::decodePacket(packet, size, &view) == nifi::DECODE_OK);
+    assert(view.header.hostId == 0x12345678);
     assert(view.header.sequence == 42);
     assert(view.header.ackSequence == 41);
     assert(view.header.romId == 0xaabbccdd);

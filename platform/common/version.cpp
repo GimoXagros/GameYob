@@ -7,7 +7,7 @@
 #endif
 
 #ifndef GAMEYOB_VERSION
-#define GAMEYOB_VERSION "v0.5.16"
+#define GAMEYOB_VERSION "v0.5.17"
 #endif
 
 #ifdef DS

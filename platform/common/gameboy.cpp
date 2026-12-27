@@ -1464,11 +1464,15 @@ int Gameboy::loadState(int stateNum) {
     }
 
     // Inspect the fixed payload before changing the running game's RAM.
-    // Old states with RAM header 0x04 used four banks; retain that layout.
-    const size_t stateRamBytes = 0x2000u *
-        (version <= 4 && romFile->getRamSize() == 0x04 ? 4 : getNumSramBanks());
-    const size_t stateOffset = sizeof(version) + sizeof(bgPaletteData) +
-        sizeof(sprPaletteData) + sizeof(vram) + sizeof(wram) + 0x200 + stateRamBytes;
+    const size_t ramOffset = sizeof(version) + sizeof(bgPaletteData) +
+        sizeof(sprPaletteData) + sizeof(vram) + sizeof(wram) + 0x200;
+    const bool legacyRam = version <= 4 && romFile->getRamSize() == 0x04;
+    // Only late v4 (67c3af8) wrote four banks instead of sixteen. Its entire
+    // tail fits in one bank. Check the exact length including SGB below.
+    const bool shortV4 = version == 4 && legacyRam && getNumSramBanks() == 16 &&
+        (size_t)stateFileSize < ramOffset + 5 * 0x2000;
+    const size_t stateRamBytes = 0x2000u * (shortV4 ? 4 : getNumSramBanks());
+    const size_t stateOffset = ramOffset + stateRamBytes;
     // Old versions stored shorter StateStruct tails. Select their exact size
     // so the following mapper/SGB data remains aligned.
     const size_t statePrefixBytes = offsetof(StateStruct, memoryModel);
@@ -1480,7 +1484,9 @@ int Gameboy::loadState(int stateNum) {
     file_seek(inFile, (int)stateOffset, SEEK_SET);
     file_read(&state, 1, statePrefixBytes, inFile);
     if (file_tell(inFile) != (int)(stateOffset + statePrefixBytes) ||
-            !stateMemoryBanksValid(state.wramBank, state.vramBank)) {
+            !stateMemoryBanksValid(state.wramBank, state.vramBank) ||
+            // v4 mapped WRAM bank 0 to 1. Reject a zero-filled cut of bank 5.
+            (shortV4 && state.wramBank == 0)) {
         printMenuMessage("State is incompatible.");
         file_close(inFile);
         return 1;
@@ -1502,7 +1508,7 @@ int Gameboy::loadState(int stateNum) {
     size_t tailOffset = stateOffset + stateBytes + mapperBytes;
     bool storedSgbMode = false;
     bool hostPresent = false;
-    if (version >= 3) {
+    if (version >= 4) {
         if (!statePayloadFits(stateFileSize, tailOffset, sizeof(bool))) {
             printMenuMessage("State is incompatible.");
             file_close(inFile);
@@ -1601,12 +1607,12 @@ int Gameboy::loadState(int stateNum) {
     if (!stateExpectedPayloadSize((size_t)stateFileSize, version, stateOffset,
             stateBytes, mapperBytes, storedSgbMode, legacySgbBytes,
             extendedSgbBytes, hostPresent, SgbHost::serializedStateSize(),
-            &expectedStateSize)) {
+            &expectedStateSize) ||
+            (legacyRam && expectedStateSize != (size_t)stateFileSize)) {
         printMenuMessage("State is incompatible.");
         file_close(inFile);
         return 1;
     }
-    (void)expectedStateSize;
     file_seek(inFile, sizeof(version), SEEK_SET);
 
     file_read((char*)bgPaletteData, 1, sizeof(bgPaletteData), inFile);
@@ -1615,11 +1621,7 @@ int Gameboy::loadState(int stateNum) {
     file_read((char*)wram, 1, sizeof(wram), inFile);
     file_read((char*)hram, 1, 0x200, inFile);
 
-    if (version <= 4 && romFile->getRamSize() == 0x04)
-        // Value "0x04" for ram size wasn't interpreted correctly before
-        file_read((char*)externRam, 1, 0x2000*4, inFile);
-    else
-        file_read((char*)externRam, 1, 0x2000*getNumSramBanks(), inFile);
+    file_read((char*)externRam, 1, stateRamBytes, inFile);
 
     file_read((char*)&state, 1, stateBytes, inFile);
 
@@ -1646,8 +1648,9 @@ int Gameboy::loadState(int stateNum) {
                 if (version == 3) {
                     u8 rtcReg;
                     file_read(&rtcReg, 1, sizeof(u8), inFile);
-                    if (rtcReg != 0)
-                        currentRamBank = rtcReg;
+                    // v3 stored the selected RTC register separately (-1 for SRAM).
+                    if (rtcReg >= 0x08 && rtcReg <= 0x0c)
+                        state.ramBank = rtcReg;
                 }
                 break;
             case HUC3:
@@ -1674,7 +1677,9 @@ int Gameboy::loadState(int stateNum) {
                 }
                 break;
         }
+    }
 
+    if (version >= 4) {
         file_read(&sgbMode, 1, sizeof(bool), inFile);
         if (sgbMode) {
             file_read(&sgbPacketLength, 1, sizeof(int), inFile);

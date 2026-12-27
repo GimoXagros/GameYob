@@ -57,6 +57,8 @@ strings:
   "Wireless Link": "Wireless Link"
   "Local Link": "Local Link"
   "Swap Focus": "Swap Focus"
+  "End Local Link": "End Local Link"
+  "P2 save failed. Try again.": "P2 save failed. Try again."
   "Off": "Off"
   "On": "On"
   "Low": "Low"

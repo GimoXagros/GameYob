@@ -55,6 +55,8 @@
     <string key="Wireless Link">무선 링크</string>
     <string key="Local Link">로컬 링크</string>
     <string key="Swap Focus">조작 전환</string>
+    <string key="End Local Link">로컬 링크 종료</string>
+    <string key="P2 save failed. Try again.">2P 저장 실패. 종료 재시도</string>
     <string key="Off">끔</string>
     <string key="On">켬</string>
     <string key="Low">약</string>
